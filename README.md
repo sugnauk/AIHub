@@ -1,155 +1,114 @@
 # AIHub — a pixel-art office for your AI dev team
 
-AIHub is a local dashboard that shows your AI developers working in an animated, isometric pixel-art office (built with Three.js). Two Claude accounts and a ChatGPT (Codex) account each get a desk and a role. They pick up tasks from a shared board, review each other's pull requests, and hold meetings at the conference table. You approve the plans and merge the PRs.
+AIHub is a dashboard that shows your AI developers working in an animated, isometric pixel-art office (built with Three.js, Habbo-style, all original art). Two Claude accounts and a ChatGPT (Codex) account each get a desk and a role. They pick up tasks from a shared board, review each other's pull requests, and hold meetings at the conference table. You approve the plans and merge the PRs.
+
+**Everything runs in the cloud.** You don't need to install anything on your PC.
+
+- The dashboard is a static page on **GitHub Pages**: https://sugnauk.github.io/AIHub/
+- The agents run on **GitHub Actions** (Claude) and **Codex cloud** (ChatGPT).
+- **GitHub itself is the database.** Tasks are issues, work arrives as PRs, and conversations are comments.
 
 It starts out set up for **Booster Pack Army** (`sugnauk/BoosterPackArmy`) and **Rouletter** (`sugnauk/Rouletter`).
 
 ```
- ┌──────────── browser (Vite + Three.js) ────────────┐
- │  pixel office · task board · meetings · agent logs │
- └───────────────▲─────────────── WebSocket / REST ───┘
-                 │
- ┌───────────────┴──── server (Node, 127.0.0.1 only) ─────────────────┐
- │ Hub scheduler ─ task board (JSON store) ─ meetings ─ review loop    │
- │   ├─ ClaudeAgent "Ada"   Agent SDK, CLAUDE_CONFIG_DIR=~/.aihub/claude-a │
- │   ├─ ClaudeAgent "Bruno" Agent SDK, CLAUDE_CONFIG_DIR=~/.aihub/claude-b │
- │   └─ CodexAgent  "Gus"   `codex exec --json` (ChatGPT login)        │
- │ Workspace: clone per repo + git worktree per task → push → gh PR   │
- └─────────────────────────────────────────────────────────────────────┘
+ ┌──────── GitHub Pages (your browser) ────────┐
+ │ pixel office · task board · meetings · logs  │
+ │ "autopilot": assigns, opens PRs, cross-review│
+ └──────────────┬───────────────────────────────┘
+                │ GitHub REST API (your fine-grained token)
+ ┌──────────────▼────── each game repo ────────────────────────────┐
+ │ issues (label "aihub")  ← tasks, meetings, office chat          │
+ │ comment "/ada …"  → GitHub Action → Claude Code (account A)     │
+ │ comment "/bruno …"→ GitHub Action → Claude Code (account B)     │
+ │ comment "@codex …"→ Codex cloud (your ChatGPT account)          │
+ │ branches ai/<agent>/issue-N-…  →  PR into develop  →  you merge │
+ └─────────────────────────────────────────────────────────────────┘
 ```
 
-## Quick start (mock mode, no accounts needed)
+## Try it
+
+Open https://sugnauk.github.io/AIHub/ and click **Try the demo**. Three agents walk in, claim the sample tasks, type at their desks, review each other and wander off for coffee. Click the meeting table to call a meeting. The demo runs entirely in your browser and touches nothing on GitHub.
+
+## Set up (about 15 minutes, all in the browser plus one command)
+
+1. **Install the Claude GitHub App** on `BoosterPackArmy` and `Rouletter`: https://github.com/apps/claude
+
+2. **Make a Claude token for each Claude account.** `claude setup-token` prints a long-lived token tied to the subscription you sign in with. Run it once while signed in to account A (that's Ada) and once for account B (Bruno). Any machine with Claude Code works, including a borrowed one.
+
+   ```bash
+   claude setup-token
+   ```
+
+   Keep both tokens handy for step 5. They are only ever stored as encrypted GitHub Actions secrets.
+
+3. **Connect Codex** to GitHub at https://chatgpt.com/codex and give it access to both game repos. (You've already done this.)
+
+4. **Create a fine-grained GitHub token** for the dashboard: https://github.com/settings/personal-access-tokens/new
+   - Repository access: *Only select repositories* → `BoosterPackArmy` and `Rouletter`.
+   - Permissions (read and write): **Issues, Pull requests, Contents, Actions, Secrets, Workflows**. Metadata is read-only and selected automatically.
+
+5. **Open the dashboard**, paste the token and click **Connect**. The **⚙ Setup** panel opens. It:
+   - saves each Claude token as a repo secret (`CLAUDE_TOKEN_ADA`, `CLAUDE_TOKEN_BRUNO`) in both repos,
+   - creates a `develop` branch from your default branch if it's missing,
+   - installs `.github/workflows/aihub-agents.yml` (the Claude agents' workflow) on your default branch,
+   - creates the `aihub*` labels.
+
+   Every row turns green when it's done. **Re-check** runs the checks again.
+
+The token stays in your browser's local storage and is only sent to `api.github.com`. Click ⎋ to sign out and forget it.
+
+## How the team works
+
+| Agent | Account | Summoned by | Default role |
+|---|---|---|---|
+| **Ada** | Claude account A | `/ada` | Lead / architect: runs meetings, writes the summary and proposes tasks, reviews |
+| **Bruno** | Claude account B | `/bruno` | Engineer: implements and reviews |
+| **Gus** | ChatGPT (Codex cloud) | `@codex` | Engineer and critical reviewer, with an eye on game design and balance |
+
+Names, roles, triggers and looks are set in `aihub.config.json`. After changing agents, re-run Setup so the workflow is updated.
+
+**Task lifecycle**
+
+```
+backlog ──approve──▶ todo ──assigned──▶ in_progress ──PR opened──▶ in_review
+                                           ▲                         │
+                                           └── changes_requested ◀───┤ another agent reviews
+                                                                     ▼
+                                done ◀──you click Merge── ready_to_merge
+```
+
+- A task is a GitHub issue labelled `aihub`. Its status is a label: `aihub:backlog`, `aihub:in-progress`, `aihub:ready`, `aihub:changes`, `aihub:blocked`. Who's on it: `agent:<id>` and `reviewer:<id>`. You can work entirely from GitHub if you like; the board just reads the issues.
+- Tasks you add go straight to **To do**. Tasks proposed in meetings land in **Backlog** and wait for your approval.
+- The **autopilot** picks a free agent and comments on the issue (`/bruno please implement…`).
+  - A Claude agent works in a GitHub Action and pushes to `ai/<agent>/issue-N-…`, then AIHub opens a PR into `develop`.
+  - Codex opens its own PR, and AIHub retargets it to `develop`.
+- A **different** agent then reviews the PR. A Claude reviewer ends with `VERDICT: APPROVE` or `VERDICT: CHANGES`; Codex uses `@codex review`. If changes are requested, the author is asked to fix them on the same branch.
+- When it's approved, you click **Merge** (squash merge into `develop`). Promote `develop → main` yourself when you're happy.
+
+**Recommended git workflow.** Stop committing straight to `main`. All AI work arrives as small PRs into `develop`, and you merge `develop` into `main` when a batch is tested. Your own manual work can go on `develop` or on feature branches.
+
+**Meetings.** Click the meeting table, or the 💬 button, and give a topic and a project. AIHub opens a meeting issue, and each agent replies in turn for 1–3 rounds; the replies appear as speech bubbles. The lead then writes a summary, and its proposed tasks become backlog issues.
+
+**Direct messages.** Click an avatar to see its activity (Action runs, comments) and send it a message. Messages go to the "AIHub office chat" issue. You can pause an agent or cancel its running job.
+
+## Good to know
+
+- **The autopilot only runs while the dashboard is open** in a browser tab. Agents keep working on jobs they've already started; nothing new is assigned until you come back. Use **Pause** to stop new assignments.
+- Each Claude job uses that account's normal Claude Code usage limits. Each job is capped at 60 turns, and each agent works on one thing at a time.
+- Codex cloud behaviour (when it opens a PR, how it reports back) is controlled by OpenAI. If Gus finishes without a PR, the task is marked **blocked**. Check the issue, then click **Retry** or **Assign to…** someone else.
+- The custom triggers `/ada` and `/bruno` keep the two Claude accounts apart. If the first job doesn't start, open the repo's **Actions** tab to see why.
+- Agents can only push `ai/…` branches. Only **you** merge.
+- Check each provider's terms for automated use of a consumer subscription.
+
+## Development
 
 ```bash
 npm install
 ```
 
 ```bash
-npm run dev:mock
+npm run dev
 ```
-
-Open http://127.0.0.1:5173. Three fake agents walk in, claim the sample tasks, type at their desks, review each other and wander off for coffee. Click the meeting table to call a meeting.
-
-## Real setup (on your own computer)
-
-You need **Node 20.11+**, **git**, and the **GitHub CLI**.
-
-1. Log GitHub in, and let git use the same login for pushes:
-
-   ```bash
-   gh auth login
-   ```
-
-   ```bash
-   gh auth setup-git
-   ```
-
-2. Log each Claude agent into **its own** Claude account. Each command opens Claude Code: type `/login`, sign in, then type `/exit`. Credentials are kept apart in `~/.aihub/claude-a` and `~/.aihub/claude-b`.
-
-   ```bash
-   npm run login:claude-a
-   ```
-
-   ```bash
-   npm run login:claude-b
-   ```
-
-3. Install the Codex CLI and sign in with ChatGPT:
-
-   ```bash
-   npm i -g @openai/codex
-   ```
-
-   ```bash
-   npm run login:codex
-   ```
-
-4. Start it:
-
-   ```bash
-   npm run dev
-   ```
-
-   Or, as a single process on http://127.0.0.1:8787:
-
-   ```bash
-   npm run build && npm start
-   ```
-
-If an agent can't start (for example, it isn't logged in), it appears greyed out in the sidebar with the reason, and the others keep working.
-
-> Exported `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` values are removed from the agents' environment so they use your subscription logins. Check each provider's terms for automated use of a consumer plan.
-
-## How the team works
-
-| Agent | Account | Default role |
-|---|---|---|
-| **Ada** | Claude account A | Lead / architect: runs meetings, writes the summary and proposes tasks, reviews |
-| **Bruno** | Claude account B | Engineer: implements and reviews |
-| **Gus** | ChatGPT (Codex CLI) | Engineer and critical reviewer, with an eye on game design and balance |
-
-Names, roles, looks, models and turn limits are all set in `aihub.config.json`.
-
-**Task lifecycle**
-
-```
-backlog ──approve──▶ todo ──agent claims──▶ in_progress ──PR opened──▶ in_review
-                                               ▲                         │
-                                               └── changes_requested ◀───┤ reviewer agent
-                                                                         ▼
-                                    done ◀──you click Merge── ready_to_merge
-```
-
-- Tasks you add go straight to **To do**. Tasks proposed by agents (from meetings) land in **Backlog** and wait for you to approve them.
-- An idle agent claims a task. The hub creates a **git worktree** on branch `ai/<agent>/<task>-<slug>`, based on the project's `develop` branch. The agent works and commits there.
-- The hub, not the agent, pushes the branch and opens a PR into `develop`.
-- A **different** agent reviews the diff. Its verdict is posted as a PR comment. If it asks for changes, the original author picks the task up again and continues the same session.
-- When it's approved, you click **Merge** (squash merge). Promote `develop → main` yourself when you're happy.
-
-**Recommended git workflow.** Stop committing straight to `main`. Each game repo gets a `develop` branch (AIHub creates it from your default branch the first time if it's missing). All AI work arrives as small PRs into `develop`. Your own manual work can keep going on `develop` or on feature branches too.
-
-**Meetings.** Click the meeting table, or the 💬 button, and give a topic and a project. Every free agent walks to the table. They take turns for 1–3 rounds, can read the repo, and the conversation appears as speech bubbles. The lead then writes a summary and puts proposed tasks into the backlog.
-
-**Direct messages.** Click an avatar to see its live activity log (tools, files, commands) and to chat with it. You can also pause it or stop its current job.
-
-## Safety rails
-
-- The server listens on `127.0.0.1` only.
-- In work mode, Claude agents can only edit files inside their task worktree. Shell commands go through an allowlist in `apps/server/src/agents/policy.ts`: npm/npx/node/test tools, and git `add/commit/diff/status/log`. It blocks `git push`, `sudo`, `curl`, `npm publish` and command substitution.
-- Codex runs with `--sandbox workspace-write` for work and `read-only` for reviews and meetings.
-- Reviews, meetings and chat are read-only.
-- Agents never push, never open PRs and never merge. Only the hub pushes, and only **you** merge.
-- There's a daily turn budget per agent (`AIHUB_MAX_TURNS_PER_DAY`, default 400), a **Pause all** button, and pause/stop for each agent.
-- Set `"dryRun": true` in `aihub.config.json` to keep everything local: no pushes, no PRs.
-
-## Configuration
-
-`aihub.config.json`:
-
-- `projects[]`: `id`, `name`, `repo` (`owner/name`), `baseBranch` (the PR target, `develop`), `color`.
-- `agents[]`: `id`, `name`, `kind` (`claude` | `codex` | `mock`), `role`, `roleBrief` (added to the agent's system prompt), `configDir`, `model`, `canImplement`, `canReview`, `isLead`, `maxTurns`, `look` (`skin`, `hair`, `shirt`, `pants`, `hairStyle`: `short|long|spiky|bun|bald`).
-- `workspaceDir`: where clones and worktrees go (default `./workspaces`, gitignored).
-
-Environment variables: `AIHUB_MOCK=1`, `AIHUB_PORT` (8787), `AIHUB_TICK_MS`, `AIHUB_MAX_TURNS_PER_DAY`, `AIHUB_MOCK_SPEED`, `AIHUB_CODEX_BIN`, `AIHUB_CONFIG`.
-
-State (tasks, chat, meetings, session ids) is kept in `.aihub/state.json`.
-
-## Project layout
-
-```
-apps/server/src
-  agents/        Agent interface, ClaudeAgent (Agent SDK), CodexAgent (CLI), MockAgent, policy
-  git/           Workspace: clone, worktrees, push, gh PR create/comment/merge
-  orchestrator/  Hub (scheduler, work/review loop, meetings, DMs) and prompts
-  store.ts       JSON-file store · index.ts  Express + WebSocket API
-apps/web/src
-  office/        Three.js pixel renderer, procedural sprites, furniture, layout, A* pathfinding
-  ui/            top bar, sidebar, task board, agent and meeting windows
-packages/shared  types shared by server and web
-tests/           vitest unit tests
-```
-
-## Development
 
 ```bash
 npm test
@@ -157,6 +116,19 @@ npm test
 
 ```bash
 npm run typecheck
+```
+
+`main` is deployed to Pages by `.github/workflows/pages.yml`.
+
+```
+apps/web/src
+  office/   Three.js pixel renderer, procedural sprites, furniture, layout, A* pathfinding
+  github/   REST client, issue/PR model, request comments, workflow generator, Setup checks, backend + autopilot
+  ui/       top bar, sidebar, task board, agent/meeting/connect/setup windows
+  demo.ts   in-browser simulator for Demo mode
+packages/shared  shared types and parsers
+templates/aihub-agents.yml  the generated agent workflow, for reference
+tests/    vitest (including an end-to-end run against a fake GitHub)
 ```
 
 All art (avatars, furniture, posters) is drawn procedurally in code. The office is rendered at low resolution and scaled up with nearest-neighbour filtering for the pixel look. Scroll to change the pixel scale and drag to pan.

@@ -4,7 +4,7 @@ import { h, openModal, timeAgo, toast } from './dom';
 export function openMeeting() {
   const projects = state.config?.projects ?? [];
   const topic = h('textarea', { rows: 2, placeholder: 'Topic, e.g. "Plan the next milestone for Booster Pack Army: what makes opening packs feel great?"' });
-  const proj = h('select', {}, h('option', { value: '' }, 'General'), projects.map((p) => h('option', { value: p.id, selected: state.projectFilter === p.id }, p.name)));
+  const proj = h('select', {}, projects.map((p) => h('option', { value: p.id, selected: state.projectFilter === p.id }, p.name)));
   const rounds = h('select', {}, [1, 2, 3].map((n) => h('option', { value: String(n), selected: n === 2 }, `${n} round${n > 1 ? 's' : ''}`)));
   const transcript = h('div', { class: 'chat transcript' });
   const list = h('div', { class: 'meeting-list' });
@@ -17,7 +17,7 @@ export function openMeeting() {
       h('button', { class: `chip${m.id === selected ? ' on' : ''}`, onclick: () => { selected = m.id; render(); } },
         `${m.status === 'running' ? '🔴 ' : ''}${m.topic.slice(0, 40)} · ${timeAgo(m.startedAt)}`)));
     const msgs = selected ? state.messages.filter((x) => x.channel === `meeting:${selected}`) : [];
-    transcript.replaceChildren(...(msgs.length ? msgs.map((m) => h('div', { class: `msg from-${m.from === 'human' ? 'me' : 'them'}` }, h('b', {}, (m.from === 'human' ? 'Topic' : agentName(m.from)) + ': '), m.text)) : [h('div', { class: 'muted' }, 'No meeting yet. Start one above — agents walk to the table and discuss in turns; the lead then proposes tasks into the backlog.')]));
+    transcript.replaceChildren(...(msgs.length ? msgs.map((m) => h('div', { class: `msg from-${m.from === 'human' ? 'me' : 'them'}` }, h('b', {}, (m.from === 'human' ? 'Topic' : agentName(m.from)) + ': '), m.text)) : [h('div', { class: 'muted' }, 'No meeting yet. Start one above: agents walk to the table and take turns (each turn is a comment on a meeting issue in the project repo); the lead then proposes tasks into the backlog.')]));
     transcript.scrollTop = transcript.scrollHeight;
   };
   render();

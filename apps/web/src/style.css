@@ -128,3 +128,19 @@ textarea { resize: vertical; width: 100%; }
   #sidebar { display: none; }
   #office, #overlay { right: 0; width: 100%; }
 }
+
+/* ---------- connect + setup */
+code { background: #11131d; padding: 0 4px; border: 1px solid var(--line); }
+button.badge { cursor: pointer; }
+.connect p { margin: 4px 0 10px; line-height: 1.15; }
+.connect-grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; }
+.connect section { background: #1f2333; border: 2px solid var(--line); padding: 8px 10px; }
+.connect ol, .connect ul { margin: 4px 0 8px; padding-left: 22px; line-height: 1.1; }
+.setup h3 { margin-top: 14px; }
+.check { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 6px; border-bottom: 1px dashed #3a3f5a; }
+.check label { cursor: pointer; }
+.check-actions { display: flex; gap: 6px; flex: none; }
+a.btn { text-decoration: none; color: var(--ink); }
+.token-row { display: grid; grid-template-columns: 170px 220px 1fr auto; gap: 8px; align-items: center; margin: 4px 0; }
+.small-select { padding: 0 4px; font-size: 16px; background: #fff; color: #111; }
+@media (max-width: 900px) { .connect-grid, .token-row { grid-template-columns: 1fr; } }

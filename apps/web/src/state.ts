@@ -38,6 +38,7 @@ function apply(ev: ServerEvent) {
   switch (ev.type) {
     case 'snapshot':
       state.config = ev.config;
+      state.logs = new Map();
       state.tasks = new Map(ev.tasks.map((t) => [t.id, t]));
       state.agents = new Map(ev.agents.map((a) => [a.id, a]));
       state.messages = ev.messages;
@@ -53,10 +54,16 @@ function apply(ev: ServerEvent) {
     case 'task_deleted':
       state.tasks.delete(ev.id);
       break;
-    case 'message':
+    case 'message': {
+      const i = state.messages.findIndex((m) => m.id === ev.message.id);
+      if (i >= 0) {
+        state.messages[i] = ev.message;
+        break;
+      }
       state.messages.push(ev.message);
       if (state.messages.length > 600) state.messages.splice(0, 100);
       break;
+    }
     case 'meeting':
       state.meetings.set(ev.meeting.id, ev.meeting);
       break;
@@ -73,34 +80,39 @@ function apply(ev: ServerEvent) {
   }
 }
 
-export function connect() {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const ws = new WebSocket(`${proto}://${location.host}/ws`);
-  ws.onopen = () => {
-    state.connected = true;
-    emit({ type: 'connection' });
-  };
-  ws.onmessage = (m) => {
-    const ev = JSON.parse(m.data) as ServerEvent;
-    apply(ev);
-    emit(ev);
-  };
-  ws.onclose = () => {
-    state.connected = false;
-    emit({ type: 'connection' });
-    setTimeout(connect, 1500);
-  };
+// ------------------------------------------------------------------ backend
+/** The dashboard talks either to GitHub (real agents) or to the in-browser demo. */
+export interface Transport {
+  start(onEvent: (ev: ServerEvent) => void): Promise<void> | void;
+  stop(): void;
+  request(method: string, url: string, body?: unknown): Promise<unknown>;
+}
+
+let transport: Transport | null = null;
+
+export function receive(ev: ServerEvent) {
+  apply(ev);
+  emit(ev);
+}
+
+export async function useTransport(t: Transport) {
+  transport?.stop();
+  transport = t;
+  state.tasks.clear();
+  state.messages = [];
+  state.logs.clear();
+  await t.start(receive);
+  state.connected = true;
+  emit({ type: 'connection' });
+}
+
+export function currentTransport() {
+  return transport;
 }
 
 export async function api<T = unknown>(method: string, url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, {
-    method,
-    headers: body ? { 'content-type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? res.statusText);
-  return data as T;
+  if (!transport) throw new Error('Not connected');
+  return (await transport.request(method, url, body)) as T;
 }
 
 export function agentName(id: string): string {

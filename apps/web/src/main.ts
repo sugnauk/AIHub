@@ -1,5 +1,6 @@
 import './style.css';
-import { connect, state, subscribe } from './state';
+import { state, subscribe } from './state';
+import { openConnect, startSaved } from './ui/connect';
 import { Office } from './office/Office';
 import { renderSidebar, renderTopbar } from './ui/chrome';
 import { openAgent } from './ui/agentPanel';
@@ -47,4 +48,6 @@ subscribe((ev) => {
   }
 });
 
-connect();
+void startSaved().then((ok) => {
+  if (!ok) openConnect();
+});

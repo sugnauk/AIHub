@@ -4,6 +4,8 @@ import { openAgent } from './agentPanel';
 import { openBoard } from './board';
 import { openMeeting } from './meetingPanel';
 import { h, toast } from './dom';
+import { isGitHub, openConnect, signOut, startDemo } from './connect';
+import { openSetup } from './setup';
 
 export function renderTopbar(el: HTMLElement) {
   const render = () => {
@@ -16,11 +18,15 @@ export function renderTopbar(el: HTMLElement) {
         h('button', { class: `chip${!state.projectFilter ? ' on' : ''}`, onclick: () => setFilter(null) }, 'All'),
         (state.config?.projects ?? []).map((p) => h('button', { class: `chip${state.projectFilter === p.id ? ' on' : ''}`, style: `--proj:${p.color}`, onclick: () => setFilter(p.id) }, p.name))),
       h('div', { class: 'spacer' }),
-      state.config?.mock ? h('span', { class: 'badge warn' }, 'MOCK MODE') : null,
-      !state.connected ? h('span', { class: 'badge error' }, 'offline') : null,
-      h('button', { class: 'btn', onclick: () => openBoard() }, '📋 Board', backlog ? h('span', { class: 'pill' }, `${backlog} new`) : null, merge ? h('span', { class: 'pill hot' }, `${merge} to merge`) : null),
-      h('button', { class: 'btn', onclick: () => openMeeting() }, '💬 Meeting'),
-      h('button', { class: `btn ${state.paused ? 'primary' : ''}`, onclick: () => api('POST', '/api/pause', { paused: !state.paused }).catch((e) => toast(e.message, true)) }, state.paused ? '▶ Resume all' : '⏸ Pause all'),
+      state.config?.mock ? h('button', { class: 'badge warn', title: 'Simulated agents. Click to connect GitHub.', onclick: () => openConnect() }, 'DEMO · connect GitHub') : null,
+      state.config && !state.connected ? h('span', { class: 'badge error' }, 'offline') : null,
+      !state.config ? null : h('button', { class: 'btn', onclick: () => openBoard() }, '📋 Board', backlog ? h('span', { class: 'pill' }, `${backlog} new`) : null, merge ? h('span', { class: 'pill hot' }, `${merge} to merge`) : null),
+      !state.config ? null : h('button', { class: 'btn', onclick: () => openMeeting() }, '💬 Meeting'),
+      !state.config ? null : h('button', { class: `btn ${state.paused ? 'primary' : ''}`, title: 'The autopilot assigns tasks, opens PRs, requests reviews and runs meetings while this page is open.', onclick: () => api('POST', '/api/pause', { paused: !state.paused }).catch((e) => toast(e.message, true)) }, state.paused ? '▶ Resume autopilot' : '⏸ Pause autopilot'),
+      isGitHub() ? h('button', { class: 'btn', onclick: () => openSetup(isGitHub()!) }, '⚙ Setup') : null,
+      isGitHub() ? h('button', { class: 'btn', title: 'Forget the GitHub token in this browser', onclick: () => confirm('Sign out and forget the GitHub token in this browser?') && signOut() }, '⎋') : null,
+      !state.config ? h('button', { class: 'btn primary', onclick: () => openConnect() }, 'Connect') : null,
+      !state.config ? h('button', { class: 'btn', onclick: () => void startDemo() }, 'Demo') : null,
     ].filter((x): x is HTMLElement => !!x));
   };
   const setFilter = (id: string | null) => {

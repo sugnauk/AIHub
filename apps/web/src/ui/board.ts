@@ -4,7 +4,7 @@ import { closeModal, h, openModal, timeAgo, toast } from './dom';
 
 const COLUMNS: { status: TaskStatus; label: string; hint: string }[] = [
   { status: 'backlog', label: 'Backlog', hint: 'Proposed — approve to start' },
-  { status: 'todo', label: 'To do', hint: 'Agents pick these up' },
+  { status: 'todo', label: 'To do', hint: 'Autopilot assigns these' },
   { status: 'in_progress', label: 'In progress', hint: '' },
   { status: 'in_review', label: 'In review', hint: '' },
   { status: 'changes_requested', label: 'Changes', hint: '' },
@@ -18,22 +18,38 @@ function card(t: Task): HTMLElement {
   const project = state.config?.projects.find((p) => p.id === t.projectId);
   const actions: HTMLElement[] = [];
   const move = (status: TaskStatus, label: string, cls = '') =>
-    actions.push(h('button', { class: `btn small ${cls}`, onclick: () => run(api('PATCH', `/api/tasks/${t.id}`, { status })) }, label));
+    actions.push(h('button', { class: `btn small ${cls}`, onclick: () => run(api('PATCH', `/api/tasks/${encodeURIComponent(t.id)}`, { status })) }, label));
   if (t.status === 'backlog') move('todo', 'Approve', 'primary');
   if (t.status === 'todo') move('backlog', 'Hold');
   if (t.status === 'ready_to_merge') {
-    actions.push(h('button', { class: 'btn small primary', onclick: () => run(api('POST', `/api/tasks/${t.id}/merge`).then(() => toast('Merged!'))) }, 'Merge'));
-    move('changes_requested', 'Request changes');
+    actions.push(h('button', { class: 'btn small primary', onclick: () => confirm(`Squash-merge "${t.title}" into ${project?.baseBranch ?? 'develop'}?`) && run(api('POST', `/api/tasks/${encodeURIComponent(t.id)}/merge`).then(() => toast('Merged!'))) }, 'Merge'));
+    actions.push(h('button', {
+      class: 'btn small',
+      onclick: () => {
+        const notes = prompt('What should be changed? (posted on the PR for the agent)');
+        if (notes !== null) run(api('PATCH', `/api/tasks/${encodeURIComponent(t.id)}`, { status: 'changes_requested', notes }));
+      },
+    }, 'Request changes'));
+  }
+  if (t.status === 'todo' || t.status === 'backlog') {
+    const sel = h('select', { class: 'small-select', onchange: () => sel.value && run(api('POST', `/api/tasks/${encodeURIComponent(t.id)}/assign`, { agentId: sel.value })) },
+      h('option', { value: '' }, 'Assign to…'),
+      (state.config?.agents ?? []).filter((a) => a.canImplement).map((a) => h('option', { value: a.id }, a.name)));
+    actions.push(sel);
+  }
+  if (t.reviewNotes?.startsWith('Blocked')) {
+    actions.push(h('button', { class: 'btn small', onclick: () => run(api('POST', `/api/tasks/${encodeURIComponent(t.id)}/retry`)) }, 'Retry'));
   }
   if (t.status === 'in_review') move('ready_to_merge', 'Approve');
   if (t.status === 'done' || t.status === 'backlog' || t.status === 'todo') {
-    actions.push(h('button', { class: 'btn small danger', onclick: () => confirm(`Delete "${t.title}"?`) && run(api('DELETE', `/api/tasks/${t.id}`)) }, 'Delete'));
+    actions.push(h('button', { class: 'btn small danger', onclick: () => confirm(`Delete "${t.title}"?`) && run(api('DELETE', `/api/tasks/${encodeURIComponent(t.id)}`)) }, 'Delete'));
   }
   const pr = t.prUrl
     ? t.prUrl.startsWith('http')
-      ? h('a', { href: t.prUrl, target: '_blank', rel: 'noreferrer' }, 'PR ↗')
-      : h('span', { class: 'muted' }, 'PR (mock)')
+      ? h('a', { href: t.prUrl, target: '_blank', rel: 'noreferrer' }, `PR #${t.prNumber ?? ''} ↗`)
+      : h('span', { class: 'muted' }, 'PR (demo)')
     : null;
+  const issue = t.url ? h('a', { href: t.url, target: '_blank', rel: 'noreferrer' }, `#${t.number} ↗`) : null;
   return h(
     'div',
     { class: 'card', style: `--proj:${project?.color ?? '#888'}` },
@@ -43,9 +59,10 @@ function card(t: Task): HTMLElement {
     h('div', { class: 'card-meta' },
       t.assignee ? h('span', {}, `👷 ${agentName(t.assignee)}`) : null,
       t.reviewer ? h('span', {}, `🔍 ${agentName(t.reviewer)}`) : null,
+      issue,
       pr,
       h('span', { class: 'muted' }, timeAgo(t.updatedAt))),
-    t.reviewNotes && (t.status === 'changes_requested' || t.status === 'ready_to_merge')
+    t.reviewNotes && (t.status === 'changes_requested' || t.status === 'ready_to_merge' || t.reviewNotes.startsWith('Blocked'))
       ? h('details', {}, h('summary', {}, 'Review notes'), h('pre', {}, t.reviewNotes))
       : null,
     actions.length ? h('div', { class: 'card-actions' }, actions) : null,

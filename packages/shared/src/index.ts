@@ -27,17 +27,20 @@ export interface AgentConfig {
   name: string;
   kind: AgentKind;
   role: string;
-  /** Free-text role description injected into the agent's system prompt. */
+  /** Free-text role description (used in the workflow's system prompt). */
   roleBrief: string;
-  /** For claude agents: CLAUDE_CONFIG_DIR used for this account's login. */
-  configDir?: string;
-  model?: string;
-  /** Capabilities used by the scheduler when matching tasks. */
+  /** Phrase that summons this agent in an issue/PR comment, e.g. "/ada" or "@codex". */
+  trigger: string;
+  /** GitHub login the agent comments as, e.g. "claude[bot]" or "chatgpt-codex-connector[bot]". */
+  githubLogin: string;
+  /** Claude agents: name of the repo secret holding this account's `claude setup-token` token. */
+  secretName?: string;
+  /** Phrase used to request a code review (Codex has a dedicated "@codex review"). */
+  reviewTrigger?: string;
   canImplement: boolean;
   canReview: boolean;
   isLead?: boolean;
   look: AgentLook;
-  maxTurns?: number;
 }
 
 export interface ProjectConfig {
@@ -51,9 +54,6 @@ export interface ProjectConfig {
 export interface HubConfig {
   projects: ProjectConfig[];
   agents: AgentConfig[];
-  workspaceDir: string;
-  /** If true agents never push/open PRs; they only commit locally. */
-  dryRun?: boolean;
 }
 
 export const TASK_STATUSES = [
@@ -68,7 +68,11 @@ export const TASK_STATUSES = [
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export interface Task {
+  /** `${projectId}#${issueNumber}` (or a random id in demo mode) */
   id: string;
+  number?: number;
+  url?: string;
+  prNumber?: number;
   projectId: string;
   title: string;
   spec: string;
@@ -91,6 +95,7 @@ export interface ChatMessage {
   channel: string;
   text: string;
   ts: number;
+  url?: string;
 }
 
 export interface Meeting {
@@ -133,7 +138,8 @@ export type ServerEvent =
 
 export interface PublicConfig {
   projects: ProjectConfig[];
-  agents: Omit<AgentConfig, 'configDir'>[];
+  agents: AgentConfig[];
+  /** true in demo mode (simulated agents) */
   mock: boolean;
 }
 
@@ -159,4 +165,33 @@ export function slugify(s: string, max = 40): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, max)
     .replace(/-+$/g, '') || 'task';
+}
+
+/** Read a reviewer verdict. Claude reviewers are asked for a VERDICT line; Codex reviews are free text. */
+export function parseVerdict(text: string): { approve: boolean; notes: string; explicit: boolean } {
+  const m = /VERDICT:\s*\**\s*(APPROVE|CHANGES)/i.exec(text);
+  const notes = text.replace(/^.*VERDICT:.*$/im, '').trim();
+  if (m) return { approve: m[1].toUpperCase() === 'APPROVE', notes, explicit: true };
+  // Codex: "Didn't find any major issues" / "no issues found" style replies count as approval.
+  const clean = /(didn['’]t find any (major )?issues|no (major |significant )?issues (found|detected)|looks good to me|lgtm)/i.test(text);
+  return { approve: clean, notes: text.trim(), explicit: false };
+}
+
+/** Extract a list of proposed tasks from the last ```json block in a message. */
+export function parseTaskList(text: string): { title: string; spec: string }[] {
+  const blocks = [...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].map((m) => m[1]);
+  for (const b of blocks.reverse()) {
+    try {
+      const arr = JSON.parse(b);
+      if (Array.isArray(arr)) {
+        return arr
+          .filter((t) => t && typeof t.title === 'string')
+          .slice(0, 10)
+          .map((t) => ({ title: String(t.title).slice(0, 120), spec: String(t.spec ?? '') }));
+      }
+    } catch {
+      /* try next */
+    }
+  }
+  return [];
 }

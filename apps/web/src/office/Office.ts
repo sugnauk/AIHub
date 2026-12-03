@@ -277,7 +277,7 @@ export class Office {
     if (color) el.style.setProperty('--accent', color);
     this.overlay.appendChild(el);
     v.bubbles.unshift({ el, born: performance.now() });
-    if (v.bubbles.length > 3) v.bubbles.pop()!.el.remove();
+    if (v.bubbles.length > 2) v.bubbles.pop()!.el.remove();
     v.avatar.talk(Math.min(6000, 1200 + text.length * 30));
   }
 
@@ -361,12 +361,12 @@ export class Office {
       let offset = 22;
       v.bubbles = v.bubbles.filter((b) => {
         const age = now - b.born;
-        if (age > 10000) {
+        if (age > 8000) {
           b.el.remove();
           return false;
         }
         const rise = Math.min(age / 400, 1) * 8;
-        b.el.style.opacity = age > 8500 ? String(1 - (age - 8500) / 1500) : '1';
+        b.el.style.opacity = age > 6800 ? String(1 - (age - 6800) / 1200) : '1';
         const half = b.el.offsetWidth / 2;
         const bx = Math.min(Math.max(x, half + 4), this.overlay.clientWidth - half - 4);
         b.el.style.transform = `translate(${Math.round(bx)}px, ${Math.round(y - offset - rise)}px) translate(-50%, -100%)`;
