@@ -8,6 +8,7 @@ import { openBoard } from './ui/board';
 import { openMeeting } from './ui/meetingPanel';
 
 import { showSpriteGallery } from './ui/spriteGallery';
+import { unlock } from './ui/lock';
 
 let office: Office | null = null;
 
@@ -50,7 +51,8 @@ subscribe((ev) => {
   }
 });
 
-if (location.hash === '#sprites') showSpriteGallery();
-else void startSaved().then((ok) => {
-  if (!ok) openConnect();
+// nothing loads until the password lock (if configured) is open
+void unlock().then(async () => {
+  if (location.hash === '#sprites') return showSpriteGallery();
+  if (!(await startSaved())) openConnect();
 });

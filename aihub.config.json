@@ -1,4 +1,6 @@
 {
+  "lockSalt": "9b009f6c72499670cb7038223e28bc72",
+  "lockHash": "a613f2821cfb8b5cfa7f8b419686a638665627c1e3954614c5ecee16834bd5cb",
   "projects": [
     { "id": "boosterpackarmy", "name": "Booster Pack Army", "repo": "sugnauk/BoosterPackArmy", "baseBranch": "develop", "color": "#e0574f" },
     { "id": "rouletter", "name": "Rouletter", "repo": "sugnauk/Rouletter", "baseBranch": "develop", "color": "#3fae6a" }

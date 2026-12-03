@@ -6,13 +6,13 @@ import { TOKEN_PERMISSIONS } from '../github/setup';
 import { useTransport, currentTransport } from '../state';
 import { closeModal, h, openModal, toast } from './dom';
 import { openSetup } from './setup';
+import { forgetToken, loadToken, saveToken } from './lock';
 
-const LS_TOKEN = 'aihub.ghToken';
 const LS_MODE = 'aihub.mode';
 
 export async function startSaved(): Promise<boolean> {
   const mode = localStorage.getItem(LS_MODE);
-  const token = localStorage.getItem(LS_TOKEN);
+  const token = await loadToken();
   if (mode === 'github' && token) {
     try {
       await connectGitHub(token, false);
@@ -36,13 +36,13 @@ export async function startDemo() {
 async function connectGitHub(token: string, showSetup: boolean) {
   const backend = new GitHubBackend(token, CONFIG);
   await useTransport(backend);
-  localStorage.setItem(LS_TOKEN, token);
+  await saveToken(token);
   localStorage.setItem(LS_MODE, 'github');
   if (showSetup) openSetup(backend);
 }
 
 export function signOut() {
-  localStorage.removeItem(LS_TOKEN);
+  forgetToken();
   localStorage.removeItem(LS_MODE);
   location.reload();
 }

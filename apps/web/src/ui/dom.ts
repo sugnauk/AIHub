@@ -26,9 +26,9 @@ export function timeAgo(ts: number): string {
 }
 
 export function toast(msg: string, error = false) {
-  const el = h('div', { class: `toast${error ? ' error' : ''}` }, msg);
+  const el = h('div', { class: `toast${error ? ' error' : ''}`, title: 'Click to dismiss', onclick: () => el.remove() }, msg);
   document.body.append(el);
-  setTimeout(() => el.remove(), 4000);
+  setTimeout(() => el.remove(), error ? Math.max(6000, msg.length * 60) : 4000);
 }
 
 let current: { el: HTMLElement; onClose?: () => void } | null = null;
@@ -51,4 +51,4 @@ export function closeModal() {
   current.onClose?.();
   current = null;
 }
-window.addEventListener('keydown', (e) => e.key === 'Escape' && closeModal());
+if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => e.key === 'Escape' && closeModal());

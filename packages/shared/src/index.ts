@@ -61,6 +61,9 @@ export interface ProjectConfig {
 }
 
 export interface HubConfig {
+  /** Optional password lock for the whole dashboard: PBKDF2-SHA256 (310k rounds) of the password. */
+  lockSalt?: string;
+  lockHash?: string;
   projects: ProjectConfig[];
   agents: AgentConfig[];
 }

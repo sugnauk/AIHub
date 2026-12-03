@@ -1,6 +1,6 @@
 import { CONFIG } from '../config';
 import type { GitHubBackend } from '../github/backend';
-import { projectChecks, setSecret, type Check } from '../github/setup';
+import { projectChecks, secretError, setSecret, type Check } from '../github/setup';
 import { h, openModal, toast } from './dom';
 
 const LS_DONE = 'aihub.setupDone';
@@ -28,14 +28,15 @@ export function openSetup(b: GitHubBackend) {
           e.preventDefault();
           const v = input.value.trim();
           if (!v) return;
-          try {
-            for (const p of CONFIG.projects) await setSecret(b.gh, p.repo, a.secretName!, v);
-            toast(`Saved ${a.name}'s token to ${CONFIG.projects.length} repos`);
-            input.value = '';
-            void render();
-          } catch (err) {
-            toast(`Couldn't save: ${(err as Error).message}. Add it by hand with the links below.`, true);
+          if (!/^sk-ant-/.test(v)) { toast('That doesn’t look like a Claude token — it should start with sk-ant-oat…', true); return; }
+          const failed: string[] = [];
+          for (const p of CONFIG.projects) {
+            try { await setSecret(b.gh, p.repo, a.secretName!, v); } catch (err) { failed.push(secretError(err, p.repo)); }
           }
+          if (failed.length) toast(`Couldn't save ${a.name}'s token. ${failed.join(' ')}`, true);
+          else toast(`Saved ${a.name}'s token to ${CONFIG.projects.length} repos`);
+          if (failed.length < CONFIG.projects.length) input.value = '';
+          void render();
         },
       }, h('b', {}, `${a.name} (${a.role})`), h('span', { class: 'muted small' }, states), input, h('button', { class: 'btn primary' }, 'Save to all repos'));
     });

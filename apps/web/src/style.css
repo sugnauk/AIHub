@@ -152,3 +152,12 @@ a.btn { text-decoration: none; color: var(--ink); }
 .usage-bar.warn > i { background: #facc15; }
 .usage-bar.doom > i { background: #ef4444; }
 .usage .small { white-space: nowrap; }
+.toast { max-width: min(640px, calc(100vw - 32px)); cursor: pointer; }
+.lock-screen { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, #2a2d45, #11131d 70%); }
+.lock-box { display: flex; flex-direction: column; align-items: center; gap: 10px; background: var(--panel); border: 3px solid var(--line); box-shadow: 6px 6px 0 rgba(0,0,0,.4); padding: 22px 26px; width: 280px; }
+.lock-box input { width: 100%; text-align: center; font-size: 22px; }
+.lock-box .btn { width: 100%; }
+.lock-icon { font-size: 34px; }
+.lock-msg { font-family: var(--pixel); font-size: 8px; color: #fca5a5; min-height: 10px; }
+.shake { animation: shake .35s; }
+@keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }

@@ -43,6 +43,16 @@ export async function setSecret(gh: GitHub, repo: string, name: string, value: s
   await gh.put(`/repos/${repo}/actions/secrets/${name}`, { encrypted_value: sealSecret(key.key, value), key_id: key.key_id });
 }
 
+/** Turn a failed secret save into an instruction the user can act on. */
+export function secretError(e: unknown, repo: string): string {
+  const status = e instanceof GitHubError ? e.status : 0;
+  if (status === 403 || status === 404)
+    return `${repo}: your GitHub token needs "Secrets: Read and write" on this repository. Edit it at github.com/settings/personal-access-tokens (check the repository is selected), then try again — or use "Add manually".`;
+  if (status === 401) return `${repo}: GitHub rejected your token (expired or revoked). Sign out (⎋) and connect with a new one.`;
+  if (status === 422) return `${repo}: GitHub refused the value (${(e as Error).message}). Check you pasted the whole sk-ant-oat… token.`;
+  return `${repo}: ${e instanceof Error ? e.message : String(e)}`;
+}
+
 export async function ensureLabels(gh: GitHub, repo: string, agents: AgentConfig[]) {
   const wanted: Record<string, string> = { ...LABEL_COLORS };
   for (const a of agents) {

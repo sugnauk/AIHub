@@ -7,6 +7,7 @@ import { openMeeting } from './meetingPanel';
 import { h, toast } from './dom';
 import { isGitHub, openConnect, signOut, startDemo } from './connect';
 import { openSetup } from './setup';
+import { lockEnabled, lockNow } from './lock';
 
 export function renderTopbar(el: HTMLElement) {
   const render = () => {
@@ -25,6 +26,7 @@ export function renderTopbar(el: HTMLElement) {
       !state.config ? null : h('button', { class: 'btn', onclick: () => openMeeting() }, '💬 Meeting'),
       !state.config ? null : h('button', { class: `btn ${state.paused ? 'primary' : ''}`, title: 'The autopilot assigns tasks, opens PRs, requests reviews and runs meetings while this page is open.', onclick: () => api('POST', '/api/pause', { paused: !state.paused }).catch((e) => toast(e.message, true)) }, state.paused ? '▶ Resume autopilot' : '⏸ Pause autopilot'),
       isGitHub() ? h('button', { class: 'btn', onclick: () => openSetup(isGitHub()!) }, '⚙ Setup') : null,
+      lockEnabled() ? h('button', { class: 'btn', title: 'Lock the dashboard', onclick: () => lockNow() }, '🔒') : null,
       isGitHub() ? h('button', { class: 'btn', title: 'Forget the GitHub token in this browser', onclick: () => confirm('Sign out and forget the GitHub token in this browser?') && signOut() }, '⎋') : null,
       !state.config ? h('button', { class: 'btn primary', onclick: () => openConnect() }, 'Connect') : null,
       !state.config ? h('button', { class: 'btn', onclick: () => void startDemo() }, 'Demo') : null,

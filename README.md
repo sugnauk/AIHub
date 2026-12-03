@@ -57,6 +57,22 @@ Open https://sugnauk.github.io/AIHub/ and click **Try the demo**. Three agents w
 
 The token stays in your browser's local storage and is only sent to `api.github.com`. Click ⎋ to sign out and forget it.
 
+## Lock screen
+
+The whole dashboard is behind a password. Only a PBKDF2 hash of it is stored (`lockSalt` and `lockHash` in `aihub.config.json`), never the password itself.
+- Once you unlock, it stays unlocked until you close the browser, or until you click 🔒.
+- Your GitHub token is stored in the browser encrypted with a key derived from the password.
+
+To change the password, run this from the repo (it prints a new hash for the same salt) and paste the result into `lockHash`:
+
+```bash
+node -e "const c=require('crypto'),s=require('./aihub.config.json').lockSalt;console.log(c.pbkdf2Sync(process.argv[1],Buffer.from(s,'hex'),310000,64,'sha256').subarray(0,32).toString('hex'))" "NEW PASSWORD"
+```
+
+After changing it, connect GitHub once more. To remove the lock, delete both fields.
+
+The site is public, so the lock keeps strangers out of the dashboard but isn't a vault. The Claude tokens are never in the website: they live only as encrypted Actions secrets in the game repos.
+
 ## How the team works
 
 | Agent | Account | Summoned by | Default role |
