@@ -111,3 +111,28 @@ describe('secret sealing', () => {
     expect(new TextDecoder().decode(opened!)).toBe('hello');
   });
 });
+
+describe('GitHub permission errors', () => {
+  it('names the missing permission and the repo', async () => {
+    const { friendlyGitHubMessage, permissionFor } = await import('../apps/web/src/github/client');
+    expect(permissionFor('/repos/o/r/issues/3/comments')).toBe('Issues');
+    expect(permissionFor('/repos/o/r/pulls/2/merge')).toBe('Pull requests');
+    expect(permissionFor('/repos/o/r/actions/secrets/X')).toBe('Secrets');
+    const msg = friendlyGitHubMessage(403, 'Resource not accessible by personal access token', '/repos/o/r/issues');
+    expect(msg).toContain('o/r');
+    expect(msg).toContain('Issues');
+    expect(msg).toMatch(/Read and write/);
+    expect(friendlyGitHubMessage(422, 'Validation Failed', '/repos/o/r/issues')).toBe('Validation Failed');
+  });
+});
+
+describe('office chat addressing', () => {
+  it('finds who a message is for', async () => {
+    const { chatAddressees } = await import('../packages/shared/src/index');
+    expect(chatAddressees("Ada, how's it going?", agents)).toEqual(['ada']);
+    expect(chatAddressees('@bruno and gus please check', agents)).toEqual(['bruno', 'codex']);
+    expect(chatAddressees('everyone status?', agents)).toBe('all');
+    expect(chatAddressees('Adam is here', agents)).toEqual([]);
+    expect(chatAddressees('the codex thing', agents)).toEqual([]);
+  });
+});

@@ -115,6 +115,10 @@ backlog ──approve──▶ todo ──assigned──▶ in_progress ──PR
   - `maxHelpers` in `aihub.config.json` sets how many can work at once per account (default 2).
 - **Decline:** this is recorded on GitHub, so the request doesn't come back.
 
+**Office chat.** Type in the sidebar to talk to the team. Name someone ("Ada, how's it going?" or "@bruno") and only they answer; say "everyone" or "team" and they all do; name nobody and the lead answers. Replies take a minute or two, because each one is a short GitHub Action job (or a Codex reply) on the "AIHub office chat" issue. Office chat is discussion only: agents don't change code from it.
+
+If something fails because your GitHub token is missing a permission, AIHub says which one. **⚙ Setup** also checks that the token can create issues, which tasks, meetings and chat all need.
+
 **Direct messages.** Click an avatar to see its activity (Action runs, comments) and send it a message. Messages go to the "AIHub office chat" issue. You can pause an agent or cancel its running job.
 
 ## Good to know

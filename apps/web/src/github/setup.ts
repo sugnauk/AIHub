@@ -1,7 +1,7 @@
 import nacl from 'tweetnacl';
 import { blake2b } from 'blakejs';
 import type { AgentConfig, ProjectConfig } from '@aihub/shared';
-import { GitHub, GitHubError } from './client';
+import { GitHub, GitHubError, TOKEN_SETTINGS_URL } from './client';
 import { LABEL_COLORS } from './model';
 import { WORKFLOW_PATH, workflowYaml } from './workflow';
 
@@ -47,9 +47,8 @@ export async function setSecret(gh: GitHub, repo: string, name: string, value: s
 export function secretError(e: unknown, repo: string): string {
   const status = e instanceof GitHubError ? e.status : 0;
   if (status === 403 || status === 404)
-    return `${repo}: your GitHub token needs "Secrets: Read and write" on this repository. Edit it at github.com/settings/personal-access-tokens (check the repository is selected), then try again — or use "Add manually".`;
-  if (status === 401) return `${repo}: GitHub rejected your token (expired or revoked). Sign out (⎋) and connect with a new one.`;
-  if (status === 422) return `${repo}: GitHub refused the value (${(e as Error).message}). Check you pasted the whole sk-ant-oat… token.`;
+    return `${repo}: your GitHub token needs "Secrets: Read and write" on this repository. Edit it at ${TOKEN_SETTINGS_URL} (check the repository is selected), then try again, or use "Add manually".`;
+  if (status === 422) return `${repo}: GitHub refused the value (${(e as GitHubError).raw}). Check you pasted the whole sk-ant-oat… token.`;
   return `${repo}: ${e instanceof Error ? e.message : String(e)}`;
 }
 
@@ -74,6 +73,19 @@ export async function projectChecks(gh: GitHub, p: ProjectConfig, agents: AgentC
   if (repo instanceof Error) return [{ id: 'repo', label: `Access ${p.repo}`, state: 'error', detail: `${why(repo)}. Give the token access to this repository.` }];
   const def = repo.default_branch;
   checks.push({ id: 'repo', label: `Access ${p.repo}`, state: 'ok', detail: `default branch ${def}` });
+
+  // tasks, meetings and chat are issues: the token must be able to write them
+  const labels = await gh.get<{ name: string }[]>(`/repos/${p.repo}/labels?per_page=100`).catch(() => [] as { name: string }[]);
+  let write: Check = { id: 'issues', label: 'Can create issues and labels (tasks, meetings, chat)', state: 'ok' };
+  if (!labels.some((l) => l.name === 'aihub')) {
+    try {
+      await gh.post(`/repos/${p.repo}/labels`, { name: 'aihub', color: LABEL_COLORS.aihub ?? 'f2b84b' });
+      await ensureLabels(gh, p.repo, agents);
+    } catch (e) {
+      write = { ...write, state: 'error', detail: why(e), link: TOKEN_SETTINGS_URL, linkLabel: 'Edit token' };
+    }
+  }
+  checks.push(write);
 
   // base branch
   const base = await gh.maybe(`/repos/${p.repo}/branches/${encodeURIComponent(p.baseBranch)}`).catch(() => null);

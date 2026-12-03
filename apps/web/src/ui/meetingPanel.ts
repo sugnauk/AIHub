@@ -34,6 +34,6 @@ export function openMeeting() {
         .catch((err) => toast(err.message, true));
     },
   }, topic, h('div', { class: 'row' }, proj, rounds, h('button', { class: 'btn primary' }, '📣 Call meeting'),
-    h('button', { class: 'btn danger', type: 'button', onclick: () => api('POST', '/api/meetings/stop') }, 'End')));
+    h('button', { class: 'btn danger', type: 'button', onclick: () => api('POST', '/api/meetings/stop').catch((e) => toast(e.message, true)) }, 'End')));
   openModal('💬 Meeting room', h('div', {}, form, list, transcript), { wide: true, onClose: () => unsub() });
 }

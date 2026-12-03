@@ -114,7 +114,7 @@ export function renderSidebar(el: HTMLElement) {
   el.replaceChildren(
     h('h3', {}, 'Team'), agentsBox, requestsBox,
     h('h3', {}, 'Office chat'), feed,
-    h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); const t = input.value.trim(); if (!t) return; input.value = ''; api('POST', '/api/office/message', { text: t }); } }, input, h('button', { class: 'btn' }, 'Say')),
+    h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); const t = input.value.trim(); if (!t) return; input.value = ''; api('POST', '/api/office/message', { text: t }).catch((err) => { input.value = t; toast(err.message, true); }); } }, input, h('button', { class: 'btn' }, 'Say')),
     h('div', { class: 'muted small help' }, 'Click an agent, the whiteboard, a project poster or the meeting table. Drag to pan, scroll to zoom.'),
   );
 }

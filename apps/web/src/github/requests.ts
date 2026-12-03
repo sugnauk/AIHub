@@ -4,6 +4,22 @@ import type { OpKind } from './model';
 
 export const opMarker = (kind: OpKind, agentId: string) => `<!-- aihub-op:${kind}:${agentId} -->`;
 export const OP_RE = /<!-- aihub-op:(\w+):([\w-]+) -->/;
+export const OP_RE_ALL = /<!-- aihub-op:(\w+):([\w-]+) -->/g;
+export const OFFICE_MARK = '<!-- aihub-office -->';
+
+/** One office-chat message for one or more agents: their triggers all go in a single comment. */
+export function officeChatRequest(text: string, agents: AgentConfig[]): string {
+  return [
+    text,
+    '',
+    `— ${agents.map((a) => a.trigger).join(' ')} (office chat: please reply to the producer's message above in 1–3 friendly sentences. Discussion only: don't change any code or open branches.)`,
+    '',
+    OFFICE_MARK,
+    ...agents.map((a) => opMarker('chat', a.id)),
+  ].join('\n');
+}
+/** The producer's own words from an office-chat comment. */
+export const officeChatText = (body: string) => body.split('\n\n— ')[0].trim();
 
 /** How an agent asks for temporary helpers (the producer approves them on the dashboard). */
 export const HELPER_HOWTO =

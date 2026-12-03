@@ -252,4 +252,42 @@ describe('GitHub backend end to end (fake GitHub)', () => {
     expect(b.proposals.map((p) => p.name)).toEqual(['Rory']);
     expect(repos[A].comments.at(-1).body).toMatch(/aihub-helper-declined:/);
   });
+
+  it('office chat summons only the agents you name, and their replies land in the office feed', async () => {
+    const { GitHubBackend } = await import('../apps/web/src/github/backend');
+    const events: ServerEvent[] = [];
+    const b = new GitHubBackend('tok', cfg);
+    await b.start((e) => events.push(e)); b.stop();
+    b.autopilot = false;
+    await b.request('POST', '/api/office/message', { text: 'Bruno, how is the shuffle going?' }); b.stop();
+    const req = repos[A].comments.at(-1);
+    expect(req.body).toContain('/bruno');
+    expect(req.body).not.toContain('/ada');
+    expect([...req.body.matchAll(/aihub-op:chat:([\w-]+)/g)].map((m: any) => m[1])).toEqual(['bruno']);
+    const n = Number(req.issue_url.split('/').pop());
+
+    claudeJob('bruno', n, 'Nearly there, PR this afternoon.');
+    await b.poll(); b.stop();
+    const msgs = events.filter((e): e is Extract<ServerEvent, { type: 'message' }> => e.type === 'message').map((e) => e.message);
+    expect(msgs).toContainEqual(expect.objectContaining({ from: 'human', channel: 'office', text: 'Bruno, how is the shuffle going?' }));
+    expect(msgs).toContainEqual(expect.objectContaining({ from: 'bruno', channel: 'office' }));
+
+    // nobody named -> the lead answers
+    await b.request('POST', '/api/office/message', { text: 'morning all' }); b.stop();
+    const lead = cfg.agents.find((a) => a.isLead)!;
+    expect([...repos[A].comments.at(-1).body.matchAll(/aihub-op:chat:([\w-]+)/g)].map((m: any) => m[1])).toEqual([lead.id]);
+    // "everyone" -> every agent, in one comment
+    await b.request('POST', '/api/office/message', { text: 'everyone: status?' }); b.stop();
+    expect([...repos[A].comments.at(-1).body.matchAll(/aihub-op:chat:([\w-]+)/g)].map((m: any) => m[1])).toEqual(cfg.agents.map((a) => a.id));
+  });
+
+  it('explains a missing token permission instead of the raw GitHub error', async () => {
+    const { GitHubBackend } = await import('../apps/web/src/github/backend');
+    const b = new GitHubBackend('tok', cfg);
+    await b.start(() => {}); b.stop();
+    vi.stubGlobal('fetch', vi.fn((u: string, i?: RequestInit) => Promise.resolve(
+      (i?.method ?? 'GET') === 'POST' ? json(403, { message: 'Resource not accessible by personal access token' }) : fakeFetch(u, i))));
+    await expect(b.request('POST', '/api/meetings', { topic: 'x', projectId: cfg.projects[0].id, rounds: 1 })).rejects.toThrow(/Issues.*Read and write/s);
+    b.stop();
+  });
 });

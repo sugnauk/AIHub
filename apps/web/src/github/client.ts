@@ -1,8 +1,34 @@
 /** Minimal GitHub REST client for the browser (fine-grained personal access token). */
 
+export const TOKEN_SETTINGS_URL = 'https://github.com/settings/personal-access-tokens';
+
+/** Which fine-grained token permission a REST path needs. */
+export function permissionFor(path: string): string {
+  if (/\/actions\/secrets/.test(path)) return 'Secrets';
+  if (/\/contents\/\.github\/workflows/.test(path)) return 'Workflows';
+  if (/\/actions\//.test(path)) return 'Actions';
+  if (/\/pulls/.test(path)) return 'Pull requests';
+  if (/\/(issues|labels)/.test(path)) return 'Issues';
+  if (/\/(contents|git)\//.test(path)) return 'Contents';
+  return 'Issues, Pull requests and Contents';
+}
+
+/** Turn GitHub's terse permission errors into something you can act on. */
+export function friendlyGitHubMessage(status: number, message: string, path: string): string {
+  const repo = /\/repos\/([^/]+\/[^/]+)/.exec(path)?.[1];
+  if (status === 403 && /not accessible by (personal access token|integration)/i.test(message))
+    return `Your GitHub token isn't allowed to change ${permissionFor(path)} on ${repo ?? 'this repository'}. Edit the token at ${TOKEN_SETTINGS_URL}: select both game repos, then set Issues, Pull requests, Contents, Actions, Secrets and Workflows to "Read and write".`;
+  if (status === 401) return `GitHub rejected your token (expired or revoked). Sign out (⎋) and connect with a new one.`;
+  if (status === 404 && repo && /^\/repos\/[^/]+\/[^/]+$/.test(path)) return `Can't see ${repo}: give your GitHub token access to it at ${TOKEN_SETTINGS_URL}.`;
+  return message;
+}
+
 export class GitHubError extends Error {
+  /** GitHub's own message */
+  readonly raw: string;
   constructor(public status: number, message: string, public path: string) {
-    super(message);
+    super(friendlyGitHubMessage(status, message, path));
+    this.raw = message;
   }
 }
 

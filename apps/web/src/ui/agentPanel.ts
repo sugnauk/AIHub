@@ -23,7 +23,7 @@ export function openAgent(id: string) {
         h('div', { class: 'muted' }, `requests today: ${st?.turnsToday ?? 0} · summon with `, h('code', {}, cfg.trigger))),
       h('div', { class: 'agent-actions' },
         h('button', { class: 'btn', onclick: () => api('POST', `/api/agents/${id}/pause`, { paused: !st?.paused }).catch((e) => toast(e.message, true)) }, st?.paused ? '▶ Resume' : '⏸ Pause'),
-        h('button', { class: 'btn danger', onclick: () => api('POST', `/api/agents/${id}/stop`).then(() => toast(`Stopping ${cfg.name}`)) }, '■ Cancel job')),
+        h('button', { class: 'btn danger', onclick: () => api('POST', `/api/agents/${id}/stop`).then(() => toast(`Stopping ${cfg.name}`)).catch((e) => toast(e.message, true)) }, '■ Cancel job')),
     );
   };
   const renderLog = () => {

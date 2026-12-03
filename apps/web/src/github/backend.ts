@@ -8,7 +8,7 @@
  * assign → open PR from the agent's branch → cross-review → fixes → ready for you to merge.
  */
 import type { AgentConfig, AgentStatus, AgentUsage, Helper, HelperProposal, ChatMessage, HubConfig, LogEntry, Meeting, ProjectConfig, ServerEvent, Task } from '@aihub/shared';
-import { DEFAULT_MAX_HELPERS, DEFAULT_USAGE_BUDGET_MIN, LIMIT_RE, estimateUsage, parseHelperProposals, parseTaskList, parseVerdict } from '@aihub/shared';
+import { chatAddressees, DEFAULT_MAX_HELPERS, DEFAULT_USAGE_BUDGET_MIN, LIMIT_RE, estimateUsage, parseHelperProposals, parseTaskList, parseVerdict } from '@aihub/shared';
 import { GitHub } from './client';
 import {
   DECLINED_RE, L, agentForBranch, helperMeta, agentState, attribute, cleanBody, issueNumberFromUrl, issueToTask, labelNames, linkPull, opResolved, taskId,
@@ -182,11 +182,11 @@ export class GitHubBackend {
           if (LIMIT_RE.test(cleanBody(c.body, agents))) act.get(who)?.limitHits.push(Date.parse(c.updated_at));
         }
         if (who === 'human') {
-          const m = R.OP_RE.exec(c.body);
-          if (m && agents.some((a) => a.id === m[2])) {
+          for (const m of c.body.matchAll(R.OP_RE_ALL)) {
+            if (!agents.some((a) => a.id === m[2])) continue;
             const pr = d.pulls.find((x) => x.number === number);
             const task = this.tasks.find((t) => t.projectId === p.id && (t.number === number || t.prNumber === number));
-            this.ops.push({ id: `op${c.id}`, agentId: m[2], kind: m[1] as OpKind, projectId: p.id, number, taskId: task?.id ?? (pr ? undefined : taskId(p, number)), postedAt: Date.parse(c.created_at), resolved: false });
+            this.ops.push({ id: `op${c.id}:${m[2]}`, agentId: m[2], kind: m[1] as OpKind, projectId: p.id, number, taskId: task?.id ?? (pr ? undefined : taskId(p, number)), postedAt: Date.parse(c.created_at), resolved: false });
           }
         }
       }
@@ -319,10 +319,9 @@ export class GitHubBackend {
     const c = await this.gh.post<GhComment>(`/repos/${p.repo}/issues/${number}/comments`, { body });
     this.extraComments.set(p.id, [c, ...(this.extraComments.get(p.id) ?? [])]);
     // reflect immediately so the same poll doesn't double-post
-    const m = R.OP_RE.exec(body);
-    if (m) {
+    for (const m of body.matchAll(R.OP_RE_ALL)) {
       const task = this.tasks.find((t) => t.projectId === p.id && (t.number === number || t.prNumber === number));
-      this.ops.push({ id: `op${c.id}`, agentId: m[2], kind: m[1] as OpKind, projectId: p.id, number, taskId: task?.id, postedAt: Date.now(), resolved: false });
+      this.ops.push({ id: `op${c.id}:${m[2]}`, agentId: m[2], kind: m[1] as OpKind, projectId: p.id, number, taskId: task?.id, postedAt: Date.now(), resolved: false });
     }
     return c;
   }
@@ -556,6 +555,22 @@ export class GitHubBackend {
           out.push({ id: `m${p.id}${i.number}`, from: 'human', channel: `meeting:${taskId(p, i.number)}`, text: i.title.replace(/^Meeting:\s*/i, ''), ts: Date.parse(i.created_at), url: i.html_url });
         }
       }
+      // in the chat issue, an agent's reply goes where it was asked: the office chat or a direct message
+      const replyChannel = new Map<string, string>();
+      const chronological = [...d.comments].sort((x, y) => Date.parse(x.created_at) - Date.parse(y.created_at));
+      const channelOf = new Map<number, string>();
+      for (const c of chronological) {
+        const issue = byNumber.get(issueNumberFromUrl(c.issue_url));
+        if (!issue || !labelNames(issue).includes(L.chat)) continue;
+        const who = attribute(c, agents, this.runAgent, this.me);
+        if (who === 'human') {
+          const office = c.body.includes(R.OFFICE_MARK);
+          for (const m of c.body.matchAll(R.OP_RE_ALL)) replyChannel.set(m[2], office ? 'office' : `agent:${m[2]}`);
+          if (office) channelOf.set(c.id, 'office');
+        } else if (who && who !== 'system') {
+          channelOf.set(c.id, replyChannel.get(who) ?? `agent:${who}`);
+        }
+      }
       for (const c of d.comments) {
         const n = issueNumberFromUrl(c.issue_url);
         const issue = byNumber.get(n);
@@ -564,6 +579,7 @@ export class GitHubBackend {
         if (!who) continue;
         let channel: string | null = null;
         if (labels.includes(L.meeting)) channel = `meeting:${taskId(p, n)}`;
+        else if (labels.includes(L.chat) && channelOf.has(c.id)) channel = channelOf.get(c.id)!;
         else if (labels.includes(L.chat)) {
           const op = R.OP_RE.exec(c.body);
           const target = who !== 'human' ? who : op?.[2] ?? agents.find((a) => c.body.includes(a.trigger))?.id;
@@ -571,7 +587,8 @@ export class GitHubBackend {
         } else if (taskNums.has(n)) channel = 'office';
         if (!channel) continue;
         let text = cleanBody(c.body, agents);
-        if (who === 'human') text = text.replace(/^([/@][\w-]+)\s*/, '');
+        if (who === 'human' && c.body.includes(R.OFFICE_MARK)) text = R.officeChatText(c.body);
+        else if (who === 'human') text = text.replace(/^([/@][\w-]+)\s*/, '');
         if (!text) continue;
         out.push({ id: `c${c.id}`, from: who, channel, text: text.length > 600 ? text.slice(0, 599) + '…' : text, ts: Date.parse(c.created_at), url: c.html_url });
       }
@@ -667,6 +684,29 @@ export class GitHubBackend {
     };
   }
 
+  private system(text: string) {
+    this.onEvent({ type: 'message', message: { id: `sys${Date.now()}${Math.random()}`, from: 'system', channel: 'office', text, ts: Date.now() } });
+  }
+
+  /** Office chat: the agents you name reply (everyone for "team"/"everyone"; otherwise the lead). */
+  private async officeMessage(text: string) {
+    const agents = this.cfg.agents;
+    const why = (x: AgentConfig) => (!this.online(x) ? `${x.name} can't reply yet: finish ⚙ Setup (the agents workflow isn't installed)` : this.pausedAgents.has(x.id) ? `${x.name} is paused` : null);
+    const named = chatAddressees(text, agents);
+    let wanted = named === 'all' ? agents : agents.filter((x) => named.includes(x.id));
+    if (!wanted.length) {
+      const lead = agents.find((x) => x.isLead);
+      wanted = [lead && !why(lead) ? lead : agents.find((x) => !why(x) && this.free(x)) ?? agents.find((x) => !why(x)) ?? lead ?? agents[0]];
+    }
+    const ok = wanted.filter((x) => !why(x));
+    for (const x of wanted) { const w = why(x); if (w) this.system(w); }
+    const { p, n } = await this.chatIssue();
+    if (!ok.length) return this.gh.post(`/repos/${p.repo}/issues/${n}/comments`, { body: text });
+    const c = await this.comment(p, n, R.officeChatRequest(text, ok));
+    this.system(`${ok.map((x) => x.name).join(' and ')} ${ok.length > 1 ? 'are' : 'is'} typing… (agents take a minute or two to start on GitHub)`);
+    return c;
+  }
+
   // ------------------------------------------------------------------ UI requests (same routes as before)
   async request(method: string, url: string, body: any = {}): Promise<unknown> {
     const path = url.split('?')[0].split('/').map(decodeURIComponent);
@@ -744,10 +784,7 @@ export class GitHubBackend {
         return this.comment(p, n, R.chatRequest(agent, String(body.text)));
       }
     }
-    if (a === 'office' && b === 'message') {
-      const { p, n } = await this.chatIssue();
-      return this.gh.post(`/repos/${p.repo}/issues/${n}/comments`, { body: String(body.text) });
-    }
+    if (a === 'office' && b === 'message') return this.officeMessage(String(body.text));
     if (a === 'pause') {
       this.autopilot = !body.paused;
       localStorage.setItem(LS_AUTOPILOT, this.autopilot ? 'on' : 'off');

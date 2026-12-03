@@ -310,3 +310,14 @@ export function parseTaskList(text: string): { title: string; spec: string }[] {
   }
   return [];
 }
+
+/**
+ * Who a message in the office chat is for: agents named in it ("Ada, …", "@bruno", "ask Gus"),
+ * everyone ("@team", "everyone", "all of you"), or nobody in particular (empty list).
+ */
+export function chatAddressees(text: string, agents: Pick<AgentConfig, 'id' | 'name'>[]): string[] | 'all' {
+  if (/(^|[^\w])@?(team|everyone|everybody|all of you|y'all|guys)\b/i.test(text)) return 'all';
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const said = (re: string) => new RegExp(re, 'i').test(text);
+  return agents.filter((a) => said(`(^|[^\\w@])@?${esc(a.name)}\\b`) || said(`(^|[^\\w])@${esc(a.id)}\\b`)).map((a) => a.id);
+}

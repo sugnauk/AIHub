@@ -1,5 +1,5 @@
 /** In-browser simulation of the AI team, so the office works on GitHub Pages without any setup. */
-import { DEFAULT_MAX_HELPERS, USAGE_WINDOW_MS, type AgentState, type AgentStatus, type ChatMessage, type Helper, type HelperProposal, type HubConfig, type Meeting, type ServerEvent, type Task, type TaskStatus } from '@aihub/shared';
+import { chatAddressees, DEFAULT_MAX_HELPERS, USAGE_WINDOW_MS, type AgentState, type AgentStatus, type ChatMessage, type Helper, type HelperProposal, type HubConfig, type Meeting, type ServerEvent, type Task, type TaskStatus } from '@aihub/shared';
 
 const LINES = [
   'The pack-opening moment needs a bigger payoff — screen shake on rares?',
@@ -117,6 +117,29 @@ export class DemoBackend {
     this.set(agentId, 'idle');
     this.say(agentId, 'office', 'Back with a fresh 5-hour window!');
     this.busy.delete(agentId);
+  }
+
+  /** Simulated office chat: whoever you name answers (everyone for "team"; otherwise the lead). */
+  private officeReplies(text: string) {
+    const agents = this.cfg.agents;
+    const named = chatAddressees(text, agents);
+    let who = named === 'all' ? agents : agents.filter((x) => named.includes(x.id));
+    if (!who.length) who = [agents.find((x) => x.isLead) ?? agents[Math.floor(Math.random() * agents.length)]];
+    who.forEach((x, i) => setTimeout(() => this.say(x.id, 'office', this.replyFor(x.id, text)), 1500 + i * 1200 + Math.random() * 1500));
+  }
+
+  private replyFor(agentId: string, text: string): string {
+    const s = this.agents.get(agentId)!;
+    const task = s.taskId ? this.tasks.get(s.taskId) : undefined;
+    const pct = Math.round((s.usage?.used ?? 0) * 100);
+    if (/\b(how|status|progress|going|doing|update|up to)\b/i.test(text)) {
+      if (task && s.state === 'reviewing') return `Reviewing "${task.title}" right now. Looking good so far!`;
+      if (task) return `Busy on "${task.title}". Should have a PR up soon. (About ${pct}% of my 5-hour window used.)`;
+      return `Free at the moment. Give me a task and I'll pick it up! (About ${pct}% of my window used.)`;
+    }
+    if (/\b(thanks|thank you|great|nice|good job|well done)\b/i.test(text)) return 'Thanks! Happy to help 😊';
+    if (/\?\s*$/.test(text)) return "Good question. Add it as a task or call a meeting and we'll dig in properly.";
+    return ["Got it 👍", 'Noted!', "Sounds good, I'll keep that in mind.", 'On it when I free up.'][Math.floor(Math.random() * 4)] + ' (Simulated reply: connect GitHub for the real team.)';
   }
 
   private tick() {
@@ -252,7 +275,7 @@ export class DemoBackend {
       }
       return {};
     }
-    if (a === 'office') { this.say('human', 'office', body.text); return {}; }
+    if (a === 'office') { this.say('human', 'office', body.text); this.officeReplies(String(body.text)); return {}; }
     if (a === 'pause') { this.paused = !!body.paused; this.emit({ type: 'paused', paused: this.paused }); return {}; }
     if (a === 'meetings' && b === 'stop') { for (const m of this.meetings.values()) m.status = 'done'; return {}; }
     if (a === 'meetings') {
