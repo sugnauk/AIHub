@@ -107,6 +107,14 @@ backlog ──approve──▶ todo ──assigned──▶ in_progress ──PR
 
 **The grim reaper.** Each subscription has a rolling 5-hour usage window. AIHub estimates how much of it each agent has used, from its job time on GitHub. The reaper drifts in from the far corner towards whichever agent is closest to its limit. Near the limit it floats at their shoulder, beckoning, and it backs off when the window resets. Each sidebar card shows the estimate and the time until reset. Neither provider publishes usage, so it's only an estimate. Set `usageBudgetMinutes` per agent in `aihub.config.json` (default 120 active minutes per window) to match your plan. If an agent actually reports hitting its limit, it counts as 100%, and the autopilot stops giving it work until the reset.
 
+**Helpers (temporary sub-agents).** While working on a task, an agent can ask for up to two helpers for separable parts of the job, such as tests, art, research or docs. The request appears under **Helpers** in the sidebar with **Approve** and **Decline**, and the agent shows 🙋.
+- **Approve:** AIHub opens a helper task (label `aihub:helper`) that runs on the parent's own account under the helper's name.
+  - A new character walks in, works at a spare desk, and leaves once its PR is up.
+  - The PR is reviewed and merged like any other.
+  - Helpers run alongside their parent, and their time counts toward the parent's 5-hour window.
+  - `maxHelpers` in `aihub.config.json` sets how many can work at once per account (default 2).
+- **Decline:** this is recorded on GitHub, so the request doesn't come back.
+
 **Direct messages.** Click an avatar to see its activity (Action runs, comments) and send it a message. Messages go to the "AIHub office chat" issue. You can pause an agent or cancel its running job.
 
 ## Good to know

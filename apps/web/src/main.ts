@@ -31,6 +31,10 @@ subscribe((ev) => {
     case 'snapshot':
       office.syncAgents();
       office.drawBoard();
+      office.syncHelpers();
+      break;
+    case 'helpers':
+      office.syncHelpers();
       break;
     case 'agent':
       office.onAgentStatus(ev.status.id);

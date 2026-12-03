@@ -88,7 +88,8 @@ function claudeJob(agentId: string, number: number, reply: string, branch?: stri
   const id = seq++;
   const t = new Date(Date.now() + 1000).toISOString();
   const s0 = new Date(Date.now() - 20e3).toISOString(); // a short job that just finished
-  r.runs.unshift({ id, status: 'completed', conclusion: 'success', display_title: 'x', event: 'issue_comment', html_url: `https://github.com/${A}/actions/runs/${id}`, created_at: s0, updated_at: t, run_started_at: s0 });
+  const title = r.issues.find((i) => i.number === number)?.title ?? r.pulls.find((x) => x.number === number)?.title ?? 'x';
+  r.runs.unshift({ id, status: 'completed', conclusion: 'success', display_title: title, event: 'issue_comment', html_url: `https://github.com/${A}/actions/runs/${id}`, created_at: s0, updated_at: t, run_started_at: s0 });
   r.jobs[id] = cfg.agents.filter((a) => a.kind === 'claude').map((a) => ({ name: a.id, status: 'completed', conclusion: a.id === agentId ? 'success' : 'skipped' }));
   if (branch) r.refs.push(branch);
   r.comments.push({ id: seq++, body: `<!-- aihub:${agentId} -->\n${reply}\n[View job](https://github.com/${A}/actions/runs/${id})`, user: { login: 'claude[bot]', type: 'Bot' }, created_at: t, updated_at: t, html_url: 'h', issue_url: `https://api.github.com/repos/${A}/issues/${number}` });
@@ -178,5 +179,77 @@ describe('GitHub backend end to end (fake GitHub)', () => {
     const created = repos[A].issues.find((i) => i.title === 'Rare reveal');
     expect(created?.labels.map((l: any) => l.name)).toEqual(['aihub', 'aihub:backlog']);
     expect(repos[A].issues.find((i) => i.number === n).state).toBe('closed');
+  });
+
+  it('turns an approved helper proposal into a helper that works alongside its parent', async () => {
+    const { GitHubBackend } = await import('../apps/web/src/github/backend');
+    const events: ServerEvent[] = [];
+    const b = new GitHubBackend('tok', cfg);
+    await b.start((e) => events.push(e)); b.stop();
+    const task = (await b.request('POST', '/api/tasks', { projectId: cfg.projects[0].id, title: 'Shuffle', spec: 'shuffle' })) as Task;
+    b.stop();
+    for (let i = 0; i < 2; i++) { await b.poll(); b.stop(); }
+    const parent = b.tasks.find((x) => x.number === task.number)!.assignee!;
+    const parentCfg = cfg.agents.find((a) => a.id === parent)!;
+    // the parent proposes a helper while still working (job "running": no completed run yet)
+    const proposal = 'Working on it.\n```aihub-helpers\n[{"name":"Tess","role":"Tester","task":"Write shuffle tests"}]\n```';
+    const t = new Date(Date.now() + 1000).toISOString();
+    repos[A].comments.push({ id: seq++, body: `<!-- aihub:${parent} -->\n${proposal}`, user: { login: parentCfg.githubLogin, type: 'Bot' }, created_at: t, updated_at: t, html_url: 'h', issue_url: `https://api.github.com/repos/${A}/issues/${task.number}` });
+    await b.poll(); b.stop();
+    expect(b.proposals).toHaveLength(1);
+    const prop = b.proposals[0];
+    expect(prop).toMatchObject({ parentId: parent, name: 'Tess', role: 'Tester', fromTaskId: task.id });
+    expect(events.some((e) => e.type === 'helpers' && e.proposals.length === 1)).toBe(true);
+
+    // approve -> helper issue with labels + hidden meta
+    await b.request('POST', `/api/helpers/${encodeURIComponent(prop.id)}/approve`); b.stop();
+    const hi = repos[A].issues.find((i) => i.title.startsWith('Tess:'))!;
+    expect(hi.labels.map((l: any) => l.name)).toEqual(['aihub', 'aihub:helper', `agent:${parent}`]);
+    expect(hi.body).toContain('"source":"' + prop.id + '"');
+
+    // the parent is still busy, but the helper job starts anyway, on the parent's trigger
+    await b.poll(); b.stop();
+    expect(b.proposals).toHaveLength(0);
+    const req = repos[A].comments.filter((c) => c.issue_url.endsWith(`/${hi.number}`)).at(-1);
+    expect(req.body).toContain(parentCfg.trigger);
+    expect(req.body).toContain('acting as **Tess**');
+    expect(req.body).toContain(`aihub-op:helper:${parent}`);
+    await b.poll(); b.stop();
+    const helpers = b.helpers();
+    expect(helpers).toEqual([expect.objectContaining({ name: 'Tess', parentId: parent, state: 'working' })]);
+    // the parent's own status isn't taken over by its helper
+    const parentTask = b.tasks.find((x) => x.number === task.number)!;
+    expect(parentTask.status).toBe('in_progress');
+    // the parent's own job finishing doesn't end the helper's job on the same account
+    if (parentCfg.kind === 'claude') {
+      claudeJob(parent, task.number!, 'Done.', `ai/${parent}/issue-${task.number}-1`);
+      await b.poll(); b.stop();
+      expect(b.helpers()).toEqual([expect.objectContaining({ name: 'Tess', state: 'working' })]);
+    }
+
+    // helper finishes -> PR opened -> helper leaves the office
+    if (parentCfg.kind === 'claude') claudeJob(parent, hi.number, 'Tess (helper): done', `ai/${parent}/issue-${hi.number}-1`);
+    else repos[A].pulls.push({ number: seq++, title: 'Tess', body: `Closes #${hi.number}`, state: 'open', merged_at: null, html_url: 'pr', head: { ref: 'codex/tess' }, base: { ref: 'develop' }, user: { login: parentCfg.githubLogin }, created_at: now(), updated_at: now() });
+    for (let i = 0; i < 3; i++) { await b.poll(); b.stop(); }
+    const ht = b.tasks.find((x) => x.number === hi.number)!;
+    expect(ht.helper).toMatchObject({ name: 'Tess' });
+    expect(ht.prNumber).toBeTruthy();
+    expect(b.helpers()).toEqual([]);
+  });
+
+  it('records a declined proposal so it does not come back', async () => {
+    const { GitHubBackend } = await import('../apps/web/src/github/backend');
+    const b = new GitHubBackend('tok', cfg);
+    await b.start(() => {}); b.stop();
+    const issue = { number: seq++, title: 'Big task', body: '', state: 'open', html_url: 'x', labels: [{ name: 'aihub' }, { name: 'agent:ada' }, { name: 'aihub:in-progress' }], created_at: now(), updated_at: now(), user: { login: 'me' } };
+    repos[A].issues.push(issue);
+    const body = '<!-- aihub:ada -->\n```aihub-helpers\n[{"name":"Pip","role":"Artist","task":"draw"},{"name":"Rory","role":"Researcher","task":"read"}]\n```';
+    repos[A].comments.push({ id: seq++, body, user: { login: 'claude[bot]', type: 'Bot' }, created_at: now(), updated_at: now(), html_url: 'h', issue_url: `https://api.github.com/repos/${A}/issues/${issue.number}` });
+    await b.poll(); b.stop();
+    expect(b.proposals.map((p) => p.name)).toEqual(['Pip', 'Rory']);
+    await b.request('POST', `/api/helpers/${encodeURIComponent(b.proposals[0].id)}/decline`); b.stop();
+    await b.poll(); b.stop();
+    expect(b.proposals.map((p) => p.name)).toEqual(['Rory']);
+    expect(repos[A].comments.at(-1).body).toMatch(/aihub-helper-declined:/);
   });
 });

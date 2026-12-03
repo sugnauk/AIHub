@@ -49,6 +49,8 @@ export interface AgentConfig {
    * Providers don't publish usage, so AIHub estimates it from job time; tune this to your plan.
    */
   usageBudgetMinutes?: number;
+  /** most temporary helpers this account may run at once (default 2) */
+  maxHelpers?: number;
   look: AgentLook;
 }
 
@@ -97,6 +99,8 @@ export interface Task {
   createdBy: string; // 'human' or agent id
   createdAt: number;
   updatedAt: number;
+  /** set on helper tasks: the helper's persona, running on the assignee's account */
+  helper?: { name: string; role: string };
 }
 
 export interface ChatMessage {
@@ -191,14 +195,61 @@ export interface LogEntry {
 
 /** Messages pushed from server to clients over WebSocket. */
 export type ServerEvent =
-  | { type: 'snapshot'; config: PublicConfig; tasks: Task[]; agents: AgentStatus[]; messages: ChatMessage[]; meetings: Meeting[]; paused: boolean }
+  | { type: 'snapshot'; config: PublicConfig; tasks: Task[]; agents: AgentStatus[]; messages: ChatMessage[]; meetings: Meeting[]; paused: boolean; helpers?: Helper[]; proposals?: HelperProposal[] }
   | { type: 'agent'; status: AgentStatus }
   | { type: 'log'; entry: LogEntry }
   | { type: 'task'; task: Task }
   | { type: 'task_deleted'; id: string }
   | { type: 'message'; message: ChatMessage }
   | { type: 'meeting'; meeting: Meeting }
-  | { type: 'paused'; paused: boolean };
+  | { type: 'paused'; paused: boolean }
+  | { type: 'helpers'; helpers: Helper[]; proposals: HelperProposal[] };
+
+/** A temporary sub-agent: runs on its parent's account, appears in the office while it works. */
+export interface Helper {
+  id: string;
+  name: string;
+  role: string;
+  parentId: string;
+  taskId: string;
+  /** working = its job is running; done = finished (character leaves) */
+  state: 'waiting' | 'working' | 'done';
+}
+
+/** An agent asked for a helper; waits for the producer's approval. */
+export interface HelperProposal {
+  id: string;
+  parentId: string;
+  name: string;
+  role: string;
+  task: string;
+  projectId: string;
+  /** task the proposal came from */
+  fromTaskId?: string;
+  url?: string;
+}
+
+export const DEFAULT_MAX_HELPERS = 2;
+
+/** Read helper proposals from an agent's message: a ```aihub-helpers block with [{name, role, task}]. */
+export function parseHelperProposals(text: string): { name: string; role: string; task: string }[] {
+  const m = /```aihub-helpers\s*([\s\S]*?)```/.exec(text);
+  if (!m) return [];
+  try {
+    const arr = JSON.parse(m[1]);
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((h) => h && typeof h.name === 'string' && typeof h.task === 'string' && h.task.trim())
+      .slice(0, DEFAULT_MAX_HELPERS)
+      .map((h) => ({
+        name: String(h.name).replace(/[^\p{L}\p{N} '-]/gu, '').trim().slice(0, 20) || 'Helper',
+        role: String(h.role ?? 'Helper').slice(0, 40),
+        task: String(h.task).slice(0, 600),
+      }));
+  } catch {
+    return [];
+  }
+}
 
 export interface PublicConfig {
   projects: ProjectConfig[];

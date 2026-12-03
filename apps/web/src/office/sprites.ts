@@ -333,3 +333,25 @@ export function makeReaperSheet(): HTMLCanvasElement {
   outline(ctx, c.width, c.height, [8, 5, 14], REAPER_W, REAPER_H);
   return c;
 }
+
+// ---------------------------------------------------------------- helper looks
+const SKINS = ['#f1c27d', '#ffdbac', '#e0ac69', '#c68642', '#8d5524', '#f5d0b5'];
+const HAIRS = ['#2c1b10', '#111111', '#d4a017', '#a0522d', '#e8e8e8', '#7b3f9e', '#1e4fa3', '#c0392b'];
+const PANTS = ['#2f3542', '#3d4b5c', '#22313f', '#4a3b2f', '#33415c'];
+const STYLES: AgentLook['hairStyle'][] = ['short', 'long', 'spiky', 'bun', 'short', 'bald'];
+
+/** A deterministic look for a helper: random-ish from its name, wearing its parent's colour. */
+export function helperLook(name: string, parent: AgentLook): AgentLook {
+  let h = 2166136261;
+  for (const ch of name.toLowerCase()) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  const pick = <T,>(arr: T[], salt: number) => arr[(((h >>> salt) ^ Math.imul(h, salt + 1)) >>> 0) % arr.length];
+  return {
+    skin: pick(SKINS, 1),
+    hair: pick(HAIRS, 5),
+    pants: pick(PANTS, 9),
+    shirt: shade(parent.shirt, 0.12), // a lighter version of the parent's shirt: same team
+    hairStyle: pick(STYLES, 13),
+    accessory: 'none',
+    beard: false,
+  };
+}

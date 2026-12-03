@@ -1,5 +1,5 @@
 /** In-browser simulation of the AI team, so the office works on GitHub Pages without any setup. */
-import { USAGE_WINDOW_MS, type AgentState, type AgentStatus, type ChatMessage, type HubConfig, type Meeting, type ServerEvent, type Task, type TaskStatus } from '@aihub/shared';
+import { DEFAULT_MAX_HELPERS, USAGE_WINDOW_MS, type AgentState, type AgentStatus, type ChatMessage, type Helper, type HelperProposal, type HubConfig, type Meeting, type ServerEvent, type Task, type TaskStatus } from '@aihub/shared';
 
 const LINES = [
   'The pack-opening moment needs a bigger payoff — screen shake on rares?',
@@ -14,6 +14,12 @@ const DEMO_WINDOW_MS = 8 * 60e3;
 const DEMO_SCALE = USAGE_WINDOW_MS / DEMO_WINDOW_MS;
 const USE_PER_TICK = 0.012; // share of the window used per 1.5 s of work
 const LIMIT_REST_MS = 40e3;
+const HELPER_IDEAS = [
+  { name: 'Tess', role: 'Tester', task: 'Write tests for the edge cases (empty deck, max army size).' },
+  { name: 'Pip', role: 'Pixel artist', task: 'Draw the rarity glow frames for common, rare and epic cards.' },
+  { name: 'Rory', role: 'Researcher', task: 'Compare how three popular card games pace their pack openings.' },
+  { name: 'Dot', role: 'Docs writer', task: 'Document the new settings in the README.' },
+];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let n = 1;
 const id = () => `demo${n++}`;
@@ -26,6 +32,9 @@ export class DemoBackend {
   private meetings = new Map<string, Meeting>();
   private paused = false;
   private timer?: ReturnType<typeof setInterval>;
+  private helpers: Helper[] = [];
+  private proposals: HelperProposal[] = [];
+  private proposed = 0;
 
   constructor(private cfg: HubConfig) {}
 
@@ -119,7 +128,7 @@ export class DemoBackend {
       const tasks = [...this.tasks.values()];
       const fix = tasks.find((t) => t.status === 'changes_requested' && t.assignee === a.id);
       const review = tasks.find((t) => t.status === 'in_review' && !t.reviewer && t.assignee !== a.id);
-      const todo = tasks.find((t) => t.status === 'todo' && (!t.assignee || t.assignee === a.id));
+      const todo = tasks.find((t) => t.status === 'todo' && !t.helper && (!t.assignee || t.assignee === a.id));
       if (fix) void this.work(a.id, fix, true);
       else if (review && a.canReview) void this.review(a.id, review);
       else if (todo && a.canImplement) void this.work(a.id, todo, false);
@@ -135,10 +144,36 @@ export class DemoBackend {
       this.log(agentId, d);
       await sleep(ms);
     }
+    if (!rework && !t.helper && (this.proposed === 0 || Math.random() < 0.3) && this.proposed < 6) this.propose(agentId, t);
     this.patch(t, { status: 'in_review', reviewer: undefined, prUrl: t.prUrl ?? 'demo' });
     this.say(agentId, 'office', `PR ready for review: "${t.title}"`);
     this.set(agentId, 'idle');
     this.busy.delete(agentId);
+  }
+
+  // ------------------------------------------------------------------ helpers
+  private emitHelpers() {
+    this.emit({ type: 'helpers', helpers: [...this.helpers], proposals: [...this.proposals] });
+  }
+  private propose(agentId: string, t: Task) {
+    const idea = HELPER_IDEAS[this.proposed++ % HELPER_IDEAS.length];
+    this.proposals.push({ id: id(), parentId: agentId, ...idea, projectId: t.projectId, fromTaskId: t.id });
+    this.say(agentId, 'office', `Could I get a helper? ${idea.name} (${idea.role}) could take: ${idea.task}`);
+    this.emitHelpers();
+  }
+  private async runHelper(h: Helper) {
+    const t = this.tasks.get(h.taskId)!;
+    while (this.helpers.filter((x) => x.parentId === h.parentId && x.state === 'working').length >= DEFAULT_MAX_HELPERS) await sleep(1000);
+    h.state = 'working';
+    this.patch(t, { status: 'in_progress' });
+    this.emitHelpers();
+    this.say(h.parentId, 'office', `${h.name} is on it.`);
+    this.log(h.parentId, `Helper ${h.name} started: ${t.title}`);
+    await sleep(18000);
+    this.patch(t, { status: 'in_review', prUrl: 'demo' });
+    this.say(h.parentId, 'office', `${h.name} finished "${t.title}" — PR ready for review. Thanks ${h.name}!`);
+    this.helpers = this.helpers.filter((x) => x !== h);
+    this.emitHelpers();
   }
 
   private async review(agentId: string, t: Task) {
@@ -193,6 +228,20 @@ export class DemoBackend {
       if (c === 'assign') { this.patch(t, { assignee: body.agentId, status: t.status === 'backlog' ? 'todo' : t.status }); return {}; }
       if (c === 'retry') { this.patch(t, { status: 'todo', assignee: undefined, reviewNotes: undefined }); return {}; }
       if (body.status) { this.patch(t, { status: body.status, reviewNotes: body.notes ?? t.reviewNotes }); return {}; }
+    }
+    if (a === 'helpers' && b) {
+      const p = this.proposals.find((x) => x.id === b);
+      if (!p) throw new Error('That request was already handled');
+      this.proposals = this.proposals.filter((x) => x !== p);
+      if (c === 'approve') {
+        const t = this.addTask(p.projectId, `${p.name}: ${p.task.slice(0, 60)}`, p.task, 'todo');
+        this.patch(t, { assignee: p.parentId, helper: { name: p.name, role: p.role } });
+        const h: Helper = { id: t.id, name: p.name, role: p.role, parentId: p.parentId, taskId: t.id, state: 'waiting' };
+        this.helpers.push(h);
+        void this.runHelper(h);
+      }
+      this.emitHelpers();
+      return {};
     }
     if (a === 'agents' && b) {
       const s = this.agents.get(b)!;

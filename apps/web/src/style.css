@@ -161,3 +161,9 @@ a.btn { text-decoration: none; color: var(--ink); }
 .lock-msg { font-family: var(--pixel); font-size: 8px; color: #fca5a5; min-height: 10px; }
 .shake { animation: shake .35s; }
 @keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+.requests { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.requests h3 { margin: 0; }
+.request { background: var(--panel-2); border: 2px solid #d97706; padding: 5px 7px; display: flex; flex-direction: column; gap: 4px; }
+.request-task { color: #d6d3c4; }
+.helper-row { padding: 1px 2px; }
+.helper-tag { border-color: var(--accent, rgba(255,255,255,.15)); font-size: 7px; opacity: .92; }

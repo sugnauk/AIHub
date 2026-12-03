@@ -5,17 +5,31 @@ import type { OpKind } from './model';
 export const opMarker = (kind: OpKind, agentId: string) => `<!-- aihub-op:${kind}:${agentId} -->`;
 export const OP_RE = /<!-- aihub-op:(\w+):([\w-]+) -->/;
 
-export function workRequest(a: AgentConfig, p: ProjectConfig, issueNumber: number): string {
+/** How an agent asks for temporary helpers (the producer approves them on the dashboard). */
+export const HELPER_HOWTO =
+  'If a separable part of this work (tests, assets, research, docs) would go faster with help, you may propose up to 2 temporary helpers ' +
+  'by adding a ```aihub-helpers block with a JSON array of {"name": short first name, "role": e.g. "Tester", "task": what exactly they should do}. ' +
+  "Don't do that part yourself; the producer approves helpers and they run as separate tasks.";
+
+const persona = (h?: { name: string; role: string }, parent?: AgentConfig) =>
+  h ? `You are acting as **${h.name}**, a temporary ${h.role} helping ${parent?.name ?? 'the team'}. Sign your comments as **${h.name} (${parent?.name}'s helper):** and keep your usual hidden marker. Do only this task; don't propose more helpers.\n\n` : '';
+
+export function helperRequest(parent: AgentConfig, helper: { name: string; role: string }, p: ProjectConfig, issueNumber: number): string {
+  return workRequest(parent, p, issueNumber, helper).replace(opMarker('work', parent.id), opMarker('helper', parent.id));
+}
+
+export function workRequest(a: AgentConfig, p: ProjectConfig, issueNumber: number, helper?: { name: string; role: string }): string {
   if (a.kind === 'codex') {
-    return `${a.trigger} Please implement this issue and open a pull request into \`${p.baseBranch}\` whose description says "Closes #${issueNumber}". Follow the existing code style and run the project's tests/build if there are any.\n\n${opMarker('work', a.id)}`;
+    return `${a.trigger} ${persona(helper, a)}Please implement this issue and open a pull request into \`${p.baseBranch}\` whose description says "Closes #${issueNumber}". Follow the existing code style and run the project's tests/build if there are any.${helper ? '' : ` ${HELPER_HOWTO}`}\n\n${opMarker('work', a.id)}`;
   }
   return [
-    `${a.trigger} Please implement this issue.`,
+    `${a.trigger} ${persona(helper, a)}Please implement this issue.`,
     '',
     `- Follow the existing code style; run the project's tests/build if there are any.`,
     `- Commit your work to your branch. AIHub opens the pull request into \`${p.baseBranch}\` for you.`,
     `- Finish with a short summary of what changed and what a reviewer should check.`,
     `- If you can't do it, reply with BLOCKED and the reason.`,
+    ...(helper ? [] : [`- ${HELPER_HOWTO}`]),
     '',
     opMarker('work', a.id),
   ].join('\n');
@@ -26,8 +40,8 @@ export function reviewRequest(a: AgentConfig, issueNumber: number): string {
   return `${a.trigger} Please review this pull request (for issue #${issueNumber}). Start your reply with a line \`VERDICT: APPROVE\` or \`VERDICT: CHANGES\`, then concise, actionable notes. Only request changes for real problems. Don't push any changes yourself.\n\n${opMarker('review', a.id)}`;
 }
 
-export function fixRequest(a: AgentConfig): string {
-  return `${a.trigger} Please address the review feedback above and push the fixes to this pull request's branch. Reply with a short summary of what you changed.\n\n${opMarker('fix', a.id)}`;
+export function fixRequest(a: AgentConfig, helper?: { name: string; role: string }): string {
+  return `${a.trigger} ${persona(helper, a)}Please address the review feedback above and push the fixes to this pull request's branch. Reply with a short summary of what you changed.\n\n${opMarker('fix', a.id)}`;
 }
 
 export function meetingTurnRequest(a: AgentConfig, round: number, rounds: number, first: boolean): string {

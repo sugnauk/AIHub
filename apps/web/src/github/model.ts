@@ -13,6 +13,7 @@ export const L = {
   blocked: 'aihub:blocked',
   meeting: 'aihub:meeting',
   chat: 'aihub:chat',
+  helper: 'aihub:helper',
   agent: (id: string) => `agent:${id}`,
   reviewer: (id: string) => `reviewer:${id}`,
 };
@@ -26,6 +27,7 @@ export const LABEL_COLORS: Record<string, string> = {
   [L.blocked]: '6b7280',
   [L.meeting]: 'd97706',
   [L.chat]: '8b5cf6',
+  [L.helper]: '0ea5e9',
 };
 
 // ---- minimal shapes of the GitHub REST objects we use
@@ -73,6 +75,15 @@ export function deriveStatus(labels: string[], issueState: 'open' | 'closed', pr
   return 'todo';
 }
 
+export const HELPER_RE = /<!-- aihub-helper (\{.*?\}) -->/;
+export interface HelperMeta { name: string; role: string; parent: string; source: string; parentIssue?: number }
+export function helperMeta(body: string | null): HelperMeta | null {
+  const m = HELPER_RE.exec(body ?? '');
+  if (!m) return null;
+  try { return JSON.parse(m[1]) as HelperMeta; } catch { return null; }
+}
+export const DECLINED_RE = /<!-- aihub-helper-declined:([\w:-]+) -->/g;
+
 export function issueToTask(p: ProjectConfig, issue: GhIssue, pulls: GhPull[], agents: AgentConfig[]): Task {
   const labels = labelNames(issue);
   const pr = linkPull(issue.number, pulls);
@@ -86,6 +97,7 @@ export function issueToTask(p: ProjectConfig, issue: GhIssue, pulls: GhPull[], a
     projectId: p.id,
     title: issue.title,
     spec: (issue.body ?? '').replace(/<!--[\s\S]*?-->/g, '').trim(),
+    helper: labels.includes(L.helper) ? helperMeta(issue.body) ?? { name: 'Helper', role: 'Helper' } : undefined,
     status: deriveStatus(labels, issue.state, pr),
     assignee,
     reviewer: agentOf('reviewer'),
@@ -152,7 +164,7 @@ export function toMessage(c: GhComment, from: string, channel: string, agents: A
 }
 
 // ---------------------------------------------------------------- pending operations
-export type OpKind = 'work' | 'review' | 'fix' | 'meeting' | 'summary' | 'chat';
+export type OpKind = 'work' | 'review' | 'fix' | 'meeting' | 'summary' | 'chat' | 'helper';
 export interface Op {
   id: string;
   agentId: string;
@@ -162,13 +174,15 @@ export interface Op {
   taskId?: string;
   postedAt: number;
   resolvedAt?: number;
+  /** title of the issue/PR it was posted on; comment-triggered runs are named after it */
+  title?: string;
 }
 
 export const OP_TIMEOUT_MS: Record<'claude' | 'codex' | 'mock', number> = { claude: 75 * 60e3, codex: 60 * 60e3, mock: 10 * 60e3 };
 
 export interface AgentActivity {
   runsInProgress: { runId: number; projectId: string; title: string; url: string; startedAt: number }[];
-  runsCompleted: { runId: number; projectId: string; finishedAt: number; startedAt: number; conclusion: string | null }[];
+  runsCompleted: { runId: number; projectId: string; finishedAt: number; startedAt: number; conclusion: string | null; title?: string }[];
   /** replies (comments/reviews) by this agent: where and when */
   replies: { projectId: string; number: number; at: number; working: boolean }[];
   /** times the agent said it hit its usage limit */
@@ -180,13 +194,16 @@ export function opResolved(op: Op, agent: AgentConfig, act: AgentActivity, now: 
   if (op.resolvedAt) return true;
   if (now - op.postedAt > OP_TIMEOUT_MS[agent.kind]) return true;
   if (agent.kind === 'claude') {
-    if (act.runsInProgress.some((r) => r.projectId === op.projectId && r.startedAt >= op.postedAt - 120e3)) return false;
-    return act.runsCompleted.some((r) => r.projectId === op.projectId && r.startedAt >= op.postedAt - 30e3);
+    // runs triggered by a comment are named after the issue/PR, so match on that when we can
+    // (an account can run its own job and its helpers' jobs at the same time)
+    const mine = (r: { projectId: string; title?: string }) => r.projectId === op.projectId && (!op.title || !r.title || r.title === op.title);
+    if (act.runsInProgress.some((r) => mine(r) && r.startedAt >= op.postedAt - 120e3)) return false;
+    return act.runsCompleted.some((r) => mine(r) && r.startedAt >= op.postedAt - 30e3);
   }
   return act.replies.some((r) => r.projectId === op.projectId && r.number === op.number && r.at > op.postedAt && !r.working);
 }
 
-const KIND_STATE: Record<OpKind, AgentState> = { work: 'typing', fix: 'typing', review: 'reviewing', meeting: 'meeting', summary: 'meeting', chat: 'thinking' };
+const KIND_STATE: Record<OpKind, AgentState> = { work: 'typing', fix: 'typing', review: 'reviewing', meeting: 'meeting', summary: 'meeting', chat: 'thinking', helper: 'typing' };
 
 export function agentState(agent: AgentConfig, openOps: Op[], act: AgentActivity): { state: AgentState; detail?: string } {
   const run = act.runsInProgress[0];

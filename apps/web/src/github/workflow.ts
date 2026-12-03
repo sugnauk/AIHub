@@ -14,6 +14,8 @@ export function agentBrief(a: AgentConfig, team: AgentConfig[]): string {
     'When asked to review, start your reply with a line VERDICT: APPROVE or VERDICT: CHANGES, then concise actionable notes.',
     'When asked to implement an issue, commit your work to the branch; AIHub opens the pull request. If you cannot do it, say BLOCKED and why.',
     'In meetings, discussion only: reply briefly and do not change code.',
+    'When implementing, you may propose temporary helpers for separable parts of the work using the aihub-helpers block format described in the request; the producer approves them.',
+    'If a request says you are acting as a named helper, take on that persona for the whole job and sign comments with the helper name as instructed.',
   ]
     .join(' ')
     .replace(/"/g, "'");

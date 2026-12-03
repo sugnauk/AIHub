@@ -1,4 +1,4 @@
-import type { AgentStatus, ChatMessage, LogEntry, Meeting, PublicConfig, ServerEvent, Task } from '@aihub/shared';
+import type { AgentStatus, ChatMessage, Helper, HelperProposal, LogEntry, Meeting, PublicConfig, ServerEvent, Task } from '@aihub/shared';
 
 export interface ClientState {
   connected: boolean;
@@ -10,6 +10,8 @@ export interface ClientState {
   logs: Map<string, LogEntry[]>;
   paused: boolean;
   projectFilter: string | null;
+  helpers: Helper[];
+  proposals: HelperProposal[];
 }
 
 export const state: ClientState = {
@@ -22,6 +24,8 @@ export const state: ClientState = {
   logs: new Map(),
   paused: false,
   projectFilter: null,
+  helpers: [],
+  proposals: [],
 };
 
 type Listener = (ev: ServerEvent | { type: 'connection' } | { type: 'filter' }) => void;
@@ -44,6 +48,8 @@ function apply(ev: ServerEvent) {
       state.messages = ev.messages;
       state.meetings = new Map(ev.meetings.map((m) => [m.id, m]));
       state.paused = ev.paused;
+      state.helpers = ev.helpers ?? [];
+      state.proposals = ev.proposals ?? [];
       break;
     case 'agent':
       state.agents.set(ev.status.id, ev.status);
@@ -76,6 +82,10 @@ function apply(ev: ServerEvent) {
     }
     case 'paused':
       state.paused = ev.paused;
+      break;
+    case 'helpers':
+      state.helpers = ev.helpers;
+      state.proposals = ev.proposals;
       break;
   }
 }

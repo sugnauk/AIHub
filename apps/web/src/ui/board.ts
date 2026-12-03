@@ -57,7 +57,7 @@ function card(t: Task): HTMLElement {
     h('div', { class: 'card-title' }, t.title),
     t.spec ? h('div', { class: 'card-spec' }, t.spec.length > 160 ? t.spec.slice(0, 159) + '…' : t.spec) : null,
     h('div', { class: 'card-meta' },
-      t.assignee ? h('span', {}, `👷 ${agentName(t.assignee)}`) : null,
+      t.assignee ? h('span', {}, t.helper ? `🧑‍🔧 ${t.helper.name}, ${agentName(t.assignee)}'s helper` : `👷 ${agentName(t.assignee)}`) : null,
       t.reviewer ? h('span', {}, `🔍 ${agentName(t.reviewer)}`) : null,
       issue,
       pr,

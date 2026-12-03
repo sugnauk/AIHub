@@ -5,6 +5,7 @@ import { Avatar } from './Avatar';
 import { Reaper, REAPER_APPEARS_AT, type ReaperTarget } from './Reaper';
 import { BOARD, DESKS, DESK_SEATS, DOOR, IDLE_SPOTS, MEETING_SEATS, MEETING_TABLE, W, D, type Spot } from './layout';
 import * as F from './furniture';
+import { helperLook } from './sprites';
 
 const PPU = 24; // low-res pixels per world unit (keeps sprite pixels 1:1 with screen pixels)
 const WORK_STATES: AgentState[] = ['thinking', 'reading', 'typing', 'running', 'reviewing'];
@@ -24,6 +25,13 @@ interface AgentView {
   screenTex: THREE.CanvasTexture;
 }
 
+interface HelperView {
+  avatar: Avatar;
+  tag: HTMLElement;
+  parentId: string;
+  leaving: boolean;
+}
+
 export type OfficeAction = { kind: 'agent'; id: string } | { kind: 'board'; projectId?: string } | { kind: 'meeting' };
 
 export class Office {
@@ -31,6 +39,7 @@ export class Office {
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
   readonly renderer: THREE.WebGLRenderer;
   private views = new Map<string, AgentView>();
+  private helperViews = new Map<string, HelperView>();
   private pickables: THREE.Object3D[] = [];
   private target = new THREE.Vector3(W / 2 - 1, 0, D / 2 - 1);
   private pixelScale = 2;
@@ -279,6 +288,70 @@ export class Office {
     v.nextWanderAt = performance.now() + 9000 + Math.random() * 12000;
   }
 
+  // ------------------------------------------------------------------ helpers (temporary sub-agents)
+  /** Spare desk for a helper (desks no agent uses), else a spot beside the parent's desk. */
+  private helperSpot(parentId: string, except: string): Spot {
+    const agentDesks = new Set([...this.views.values()].map((v) => v.desk));
+    const taken = new Set([...this.helperViews.entries()].filter(([id, h]) => id !== except && !h.leaving && h.avatar.goal).map(([, h]) => `${h.avatar.goal!.x},${h.avatar.goal!.z}`));
+    for (let i = 0; i < DESK_SEATS.length; i++) {
+      const s = DESK_SEATS[i];
+      if (!agentDesks.has(i) && !taken.has(`${s.x},${s.z}`)) return s;
+    }
+    const pd = this.views.get(parentId)?.desk ?? 0;
+    const seat = DESK_SEATS[pd];
+    return { x: Math.min(W - 1, seat.x + 1), z: seat.z, facing: 'NW' };
+  }
+
+  syncHelpers() {
+    const live = new Map(state.helpers.map((h) => [h.id, h]));
+    for (const h of state.helpers) {
+      let v = this.helperViews.get(h.id);
+      const parent = state.config?.agents.find((a) => a.id === h.parentId);
+      if (!parent) continue;
+      if (!v) {
+        const avatar = new Avatar(`helper:${h.id}`, helperLook(h.name, parent.look), PPU, DOOR);
+        avatar.sprite.scale.multiplyScalar(0.86); // juniors: a touch smaller
+        avatar.sprite.userData.action = `agent:${h.parentId}`;
+        this.scene.add(avatar.sprite, avatar.shadow);
+        this.pickables.push(avatar.sprite);
+        const tag = document.createElement('div');
+        tag.className = 'tag helper-tag';
+        tag.textContent = `🧑‍🔧 ${h.name} · ${parent.name}'s helper`;
+        tag.title = `${h.role} helping ${parent.name}`;
+        tag.style.setProperty('--accent', parent.look.shirt);
+        tag.addEventListener('click', () => this.onAction({ kind: 'agent', id: h.parentId }));
+        this.overlay.appendChild(tag);
+        v = { avatar, tag, parentId: h.parentId, leaving: false };
+        this.helperViews.set(h.id, v);
+        this.say(h.parentId, `Welcome ${h.name}! You're on: ${state.tasks.get(h.taskId)?.title ?? 'your task'}.`);
+      }
+      v.leaving = false;
+      const spot = this.helperSpot(h.parentId, h.id);
+      if (h.state === 'working') {
+        v.avatar.state = 'typing';
+        if (!v.avatar.goal || v.avatar.goal.x !== spot.x || v.avatar.goal.z !== spot.z) v.avatar.walkTo(spot);
+      } else {
+        v.avatar.state = 'idle'; // waiting for a slot: stand by the parent's desk
+        const seat = DESK_SEATS[this.views.get(h.parentId)?.desk ?? 0];
+        v.avatar.walkTo({ x: Math.min(W - 1, seat.x + 1), z: seat.z + 1, facing: 'NW' });
+      }
+    }
+    for (const [id, v] of this.helperViews) {
+      if (live.has(id) || v.leaving) continue;
+      v.leaving = true;
+      v.avatar.state = 'idle';
+      v.avatar.walkTo(DOOR);
+    }
+  }
+
+  private removeHelper(id: string, v: HelperView) {
+    this.scene.remove(v.avatar.sprite, v.avatar.shadow);
+    this.pickables = this.pickables.filter((o) => o !== v.avatar.sprite);
+    v.avatar.tex.dispose();
+    v.tag.remove();
+    this.helperViews.delete(id);
+  }
+
   onAgentStatus(id: string) {
     const v = this.views.get(id);
     if (v) this.applyState(v);
@@ -315,6 +388,10 @@ export class Office {
       v.avatar.update(dt);
       if (v.avatar.state === 'idle' && !v.avatar.moving && now > v.nextWanderAt) this.wander(v);
       this.drawScreen(v, now);
+    }
+    for (const [id, h] of this.helperViews) {
+      h.avatar.update(dt);
+      if (h.leaving && h.avatar.atGoal) this.removeHelper(id, h);
     }
     this.reaper.update(dt, this.reaperTarget());
     this.drawArcade(now);
@@ -371,6 +448,10 @@ export class Office {
 
   private updateOverlay(now: number) {
     const head = new THREE.Vector3();
+    for (const h of this.helperViews.values()) {
+      const { x, y } = this.toScreen(h.avatar.headPosition(head));
+      h.tag.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+    }
     const victim = this.reaper.target;
     const usage = victim ? state.agents.get(victim)?.usage : undefined;
     this.reaperTag.style.display = victim && usage ? '' : 'none';
@@ -394,7 +475,8 @@ export class Office {
       const { x, y } = this.toScreen(v.avatar.headPosition(head));
       const st = state.agents.get(id);
       const icon = STATE_ICON[v.avatar.state];
-      const label = `${icon ? icon + ' ' : ''}${agentName(id)}${st?.paused ? ' ⏸' : ''}`;
+      const asking = state.proposals.some((p) => p.parentId === id);
+      const label = `${icon ? icon + ' ' : ''}${agentName(id)}${st?.paused ? ' ⏸' : ''}${asking ? ' 🙋' : ''}`;
       if (v.tag.textContent !== label) v.tag.textContent = label;
       v.tag.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
       let offset = 22;

@@ -80,15 +80,39 @@ export function renderSidebar(el: HTMLElement) {
       h('b', {}, agentName(m.from) + ': '), m.text.length > 300 ? m.text.slice(0, 299) + '…' : m.text)));
     feed.scrollTop = feed.scrollHeight;
   };
+  const requestsBox = h('div', { class: 'requests' });
+  const renderRequests = () => {
+    const list = state.proposals;
+    const active = state.helpers;
+    requestsBox.style.display = list.length || active.length ? '' : 'none';
+    const decide = (id: string, what: 'approve' | 'decline') => (e: Event) => {
+      (e.target as HTMLButtonElement).disabled = true;
+      api('POST', `/api/helpers/${encodeURIComponent(id)}/${what}`)
+        .then(() => toast(what === 'approve' ? 'Helper approved: they’ll start when there’s room' : 'Declined'))
+        .catch((err) => toast(err.message, true));
+    };
+    requestsBox.replaceChildren(
+      h('h3', {}, 'Helpers'),
+      ...list.map((p) => h('div', { class: 'request' },
+        h('div', {}, h('b', {}, agentName(p.parentId)), ' wants ', h('b', {}, p.name), h('span', { class: 'muted' }, ` (${p.role})`), p.url ? h('a', { href: p.url, target: '_blank', rel: 'noreferrer', class: 'muted small' }, ' ↗') : null),
+        h('div', { class: 'small request-task' }, p.task.length > 160 ? p.task.slice(0, 159) + '…' : p.task),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn small primary', onclick: decide(p.id, 'approve') }, '✔ Approve'),
+          h('button', { class: 'btn small', onclick: decide(p.id, 'decline') }, '✖ Decline')))),
+      ...active.map((x) => h('div', { class: 'small helper-row' }, `🧑‍🔧 ${x.name} (${x.role}) · ${agentName(x.parentId)}'s helper · `, h('span', { class: `state st-${x.state === 'working' ? 'typing' : 'idle'}` }, x.state))),
+    );
+  };
   renderAgents();
   renderFeed();
+  renderRequests();
   subscribe((ev) => {
-    if (ev.type === 'snapshot') { portraits.clear(); renderAgents(); renderFeed(); }
+    if (ev.type === 'snapshot') { portraits.clear(); renderAgents(); renderFeed(); renderRequests(); }
+    if (ev.type === 'helpers') renderRequests();
     if (ev.type === 'agent' || ev.type === 'task') renderAgents();
     if (ev.type === 'message') renderFeed();
   });
   el.replaceChildren(
-    h('h3', {}, 'Team'), agentsBox,
+    h('h3', {}, 'Team'), agentsBox, requestsBox,
     h('h3', {}, 'Office chat'), feed,
     h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); const t = input.value.trim(); if (!t) return; input.value = ''; api('POST', '/api/office/message', { text: t }); } }, input, h('button', { class: 'btn' }, 'Say')),
     h('div', { class: 'muted small help' }, 'Click an agent, the whiteboard, a project poster or the meeting table. Drag to pan, scroll to zoom.'),
