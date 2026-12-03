@@ -133,4 +133,4 @@ templates/aihub-agents.yml  the generated agent workflow, for reference
 tests/    vitest (including an end-to-end run against a fake GitHub)
 ```
 
-All art (avatars, furniture, posters) is drawn procedurally in code. The office is rendered at low resolution and scaled up with nearest-neighbour filtering for the pixel look. Scroll to change the pixel scale and drag to pan.
+All art (avatars, furniture, posters, the reaper) is drawn procedurally in code. Open the dashboard with `#sprites` on the end of the address to see every frame. The office is rendered at low resolution and scaled up with nearest-neighbour filtering for the pixel look. Scroll to change the pixel scale and drag to pan.

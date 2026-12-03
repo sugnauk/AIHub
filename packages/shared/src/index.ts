@@ -20,6 +20,10 @@ export interface AgentLook {
   shirt: string;
   pants: string;
   hairStyle: 'short' | 'long' | 'spiky' | 'bun' | 'bald';
+  accessory?: 'none' | 'glasses' | 'headphones' | 'cap';
+  /** colour of the accessory (headphones, cap) */
+  accent?: string;
+  beard?: boolean;
 }
 
 export interface AgentConfig {

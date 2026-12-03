@@ -16,7 +16,7 @@
       "canImplement": true,
       "canReview": true,
       "isLead": true,
-      "look": { "skin": "#f1c27d", "hair": "#3b2219", "shirt": "#d97757", "pants": "#2f3542", "hairStyle": "bun" }
+      "look": { "skin": "#f1c27d", "hair": "#3b2219", "shirt": "#d97757", "pants": "#2f3542", "hairStyle": "bun", "accessory": "glasses" }
     },
     {
       "id": "bruno",
@@ -29,7 +29,7 @@
       "secretName": "CLAUDE_TOKEN_BRUNO",
       "canImplement": true,
       "canReview": true,
-      "look": { "skin": "#c68642", "hair": "#111111", "shirt": "#e8a25a", "pants": "#3d4b5c", "hairStyle": "short" }
+      "look": { "skin": "#c68642", "hair": "#111111", "shirt": "#7c5cbf", "pants": "#3d4b5c", "hairStyle": "short", "accessory": "headphones", "accent": "#3b82f6", "beard": true }
     },
     {
       "id": "codex",
@@ -42,7 +42,7 @@
       "githubLogin": "chatgpt-codex-connector[bot]",
       "canImplement": true,
       "canReview": true,
-      "look": { "skin": "#ffdbac", "hair": "#d4a017", "shirt": "#10a37f", "pants": "#22313f", "hairStyle": "spiky" }
+      "look": { "skin": "#ffdbac", "hair": "#d4a017", "shirt": "#10a37f", "pants": "#22313f", "hairStyle": "spiky", "accessory": "cap", "accent": "#f2f2f2" }
     }
   ]
 }

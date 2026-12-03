@@ -7,6 +7,8 @@ import { openAgent } from './ui/agentPanel';
 import { openBoard } from './ui/board';
 import { openMeeting } from './ui/meetingPanel';
 
+import { showSpriteGallery } from './ui/spriteGallery';
+
 let office: Office | null = null;
 
 renderTopbar(document.getElementById('topbar')!);
@@ -48,6 +50,7 @@ subscribe((ev) => {
   }
 });
 
-void startSaved().then((ok) => {
+if (location.hash === '#sprites') showSpriteGallery();
+else void startSaved().then((ok) => {
   if (!ok) openConnect();
 });
