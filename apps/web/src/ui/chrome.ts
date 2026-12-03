@@ -1,0 +1,76 @@
+import { api, agentName, state, subscribe, emit } from '../state';
+import { portrait } from '../office/sprites';
+import { openAgent } from './agentPanel';
+import { openBoard } from './board';
+import { openMeeting } from './meetingPanel';
+import { h, toast } from './dom';
+
+export function renderTopbar(el: HTMLElement) {
+  const render = () => {
+    const tasks = [...state.tasks.values()];
+    const merge = tasks.filter((t) => t.status === 'ready_to_merge').length;
+    const backlog = tasks.filter((t) => t.status === 'backlog').length;
+    el.replaceChildren(...[
+      h('div', { class: 'logo' }, 'AI', h('span', {}, 'HUB')),
+      h('div', { class: 'chips' },
+        h('button', { class: `chip${!state.projectFilter ? ' on' : ''}`, onclick: () => setFilter(null) }, 'All'),
+        (state.config?.projects ?? []).map((p) => h('button', { class: `chip${state.projectFilter === p.id ? ' on' : ''}`, style: `--proj:${p.color}`, onclick: () => setFilter(p.id) }, p.name))),
+      h('div', { class: 'spacer' }),
+      state.config?.mock ? h('span', { class: 'badge warn' }, 'MOCK MODE') : null,
+      !state.connected ? h('span', { class: 'badge error' }, 'offline') : null,
+      h('button', { class: 'btn', onclick: () => openBoard() }, '📋 Board', backlog ? h('span', { class: 'pill' }, `${backlog} new`) : null, merge ? h('span', { class: 'pill hot' }, `${merge} to merge`) : null),
+      h('button', { class: 'btn', onclick: () => openMeeting() }, '💬 Meeting'),
+      h('button', { class: `btn ${state.paused ? 'primary' : ''}`, onclick: () => api('POST', '/api/pause', { paused: !state.paused }).catch((e) => toast(e.message, true)) }, state.paused ? '▶ Resume all' : '⏸ Pause all'),
+    ].filter((x): x is HTMLElement => !!x));
+  };
+  const setFilter = (id: string | null) => {
+    state.projectFilter = id;
+    emit({ type: 'filter' });
+  };
+  render();
+  subscribe((ev) => {
+    if (['snapshot', 'task', 'task_deleted', 'paused', 'connection', 'filter'].includes(ev.type)) render();
+  });
+}
+
+export function renderSidebar(el: HTMLElement) {
+  const agentsBox = h('div', { class: 'agents' });
+  const feed = h('div', { class: 'feed' });
+  const input = h('input', { placeholder: 'Say something to the office…' });
+  const portraits = new Map<string, HTMLCanvasElement>();
+
+  const renderAgents = () => {
+    agentsBox.replaceChildren(...(state.config?.agents ?? []).map((a) => {
+      const st = state.agents.get(a.id);
+      const task = st?.taskId ? state.tasks.get(st.taskId) : undefined;
+      let pic = portraits.get(a.id);
+      if (!pic) { pic = portrait(a.look, 2); portraits.set(a.id, pic); }
+      return h('button', { class: `agent-card card-${st?.state ?? 'offline'}`, onclick: () => openAgent(a.id) },
+        pic,
+        h('div', { class: 'agent-info' },
+          h('div', { class: 'agent-name' }, a.name, h('span', { class: `kind kind-${a.kind}` }, a.kind === 'codex' ? 'GPT' : a.kind === 'claude' ? 'Claude' : 'mock')),
+          h('div', { class: 'muted small' }, a.role),
+          h('div', { class: 'small' }, h('span', { class: `state st-${st?.state ?? 'offline'}` }, st?.state ?? 'offline'), st?.paused ? ' ⏸' : '', task ? ` · ${task.title}` : st?.state === 'offline' && st.detail ? ` · ${st.detail}` : '')));
+    }));
+  };
+  const renderFeed = () => {
+    const msgs = state.messages.filter((m) => m.channel === 'office' || m.channel.startsWith('meeting:')).slice(-80);
+    feed.replaceChildren(...msgs.map((m) => h('div', { class: `msg from-${m.from === 'human' ? 'me' : m.from === 'system' ? 'sys' : 'them'}` },
+      m.channel.startsWith('meeting:') ? h('span', { class: 'tagline' }, 'meeting') : null,
+      h('b', {}, agentName(m.from) + ': '), m.text.length > 300 ? m.text.slice(0, 299) + '…' : m.text)));
+    feed.scrollTop = feed.scrollHeight;
+  };
+  renderAgents();
+  renderFeed();
+  subscribe((ev) => {
+    if (ev.type === 'snapshot') { portraits.clear(); renderAgents(); renderFeed(); }
+    if (ev.type === 'agent' || ev.type === 'task') renderAgents();
+    if (ev.type === 'message') renderFeed();
+  });
+  el.replaceChildren(
+    h('h3', {}, 'Team'), agentsBox,
+    h('h3', {}, 'Office chat'), feed,
+    h('form', { class: 'row', onsubmit: (e: Event) => { e.preventDefault(); const t = input.value.trim(); if (!t) return; input.value = ''; api('POST', '/api/office/message', { text: t }); } }, input, h('button', { class: 'btn' }, 'Say')),
+    h('div', { class: 'muted small help' }, 'Click an agent, the whiteboard, a project poster or the meeting table. Drag to pan, scroll to zoom.'),
+  );
+}

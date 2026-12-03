@@ -1,0 +1,30 @@
+{
+  "name": "aihub",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w @aihub/server\" \"npm run dev -w @aihub/web\"",
+    "dev:mock": "cross-env AIHUB_MOCK=1 npm run dev",
+    "build": "npm run build -w @aihub/web",
+    "start": "npm run start -w @aihub/server",
+    "test": "vitest run",
+    "typecheck": "tsc -p apps/server --noEmit && tsc -p apps/web --noEmit",
+    "login:claude-a": "node scripts/login.mjs claude-a",
+    "login:claude-b": "node scripts/login.mjs claude-b",
+    "login:codex": "node scripts/login.mjs codex"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "cross-env": "^7.0.3",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  },
+  "engines": {
+    "node": ">=20.11"
+  }
+}

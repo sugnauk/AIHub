@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.aihub/
+workspaces/
+*.log
+.env
+.DS_Store
