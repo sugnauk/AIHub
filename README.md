@@ -118,7 +118,7 @@ npm test
 npm run typecheck
 ```
 
-`main` is deployed to Pages by `.github/workflows/pages.yml`.
+The repository's default branch is deployed to Pages by `.github/workflows/pages.yml`.
 
 ```
 apps/web/src
