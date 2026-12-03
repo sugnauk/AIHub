@@ -150,6 +150,8 @@ npm run typecheck
 
 The repository's default branch is deployed to Pages by `.github/workflows/pages.yml`.
 
+The version next to the logo is `major.minor` from `package.json` plus the deploy number (hover it to see the commit and deploy time). An open dashboard checks for a newer deploy every 3 minutes and shows a **reload** badge when one is out.
+
 ```
 apps/web/src
   office/   Three.js pixel renderer, procedural sprites, furniture, layout, A* pathfinding

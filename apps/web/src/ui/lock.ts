@@ -9,6 +9,7 @@
  */
 import { CONFIG } from '../config';
 import { h } from './dom';
+import { versionLabel, versionTitle } from '../version';
 
 const ROUNDS = 310_000;
 const SS_KEY = 'aihub.unlockKey';
@@ -117,7 +118,8 @@ export async function unlock(): Promise<void> {
       h('div', { class: 'lock-icon' }, '🔒'),
       h('div', { class: 'logo' }, 'AI', h('span', {}, 'HUB')),
       h('div', { class: 'muted small' }, 'This office is private.'),
-      input, button, msg);
+      input, button, msg,
+      h('div', { class: 'muted small', title: versionTitle }, versionLabel));
     const screen = h('div', { class: 'lock-screen' }, box);
     document.body.append(screen);
     input.focus();

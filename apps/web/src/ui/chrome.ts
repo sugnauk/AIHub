@@ -8,14 +8,20 @@ import { h, toast } from './dom';
 import { isGitHub, openConnect, signOut, startDemo } from './connect';
 import { openSetup } from './setup';
 import { lockEnabled, lockNow } from './lock';
+import { versionLabel, versionTitle, watchForUpdates } from '../version';
+
+let newVersion: string | null = null;
 
 export function renderTopbar(el: HTMLElement) {
+  watchForUpdates((v) => { newVersion = v; render(); });
   const render = () => {
     const tasks = [...state.tasks.values()];
     const merge = tasks.filter((t) => t.status === 'ready_to_merge').length;
     const backlog = tasks.filter((t) => t.status === 'backlog').length;
     el.replaceChildren(...[
       h('div', { class: 'logo' }, 'AI', h('span', {}, 'HUB')),
+      h('span', { class: 'version', title: versionTitle }, versionLabel),
+      newVersion ? h('button', { class: 'badge warn', title: 'A newer version of AIHub has been deployed', onclick: () => location.reload() }, `v${newVersion} is out · reload`) : null,
       h('div', { class: 'chips' },
         h('button', { class: `chip${!state.projectFilter ? ' on' : ''}`, onclick: () => setFilter(null) }, 'All'),
         (state.config?.projects ?? []).map((p) => h('button', { class: `chip${state.projectFilter === p.id ? ' on' : ''}`, style: `--proj:${p.color}`, onclick: () => setFilter(p.id) }, p.name))),
