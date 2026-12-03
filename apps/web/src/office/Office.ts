@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { AgentState, Task } from '@aihub/shared';
 import { state, agentName } from '../state';
 import { Avatar } from './Avatar';
+import { Reaper, REAPER_APPEARS_AT, type ReaperTarget } from './Reaper';
 import { BOARD, DESKS, DESK_SEATS, DOOR, IDLE_SPOTS, MEETING_SEATS, MEETING_TABLE, W, D, type Spot } from './layout';
 import * as F from './furniture';
 
@@ -39,6 +40,8 @@ export class Office {
   private arcadeTex!: THREE.CanvasTexture;
   private raycaster = new THREE.Raycaster();
   private tmp = new THREE.Vector3();
+  private reaper!: Reaper;
+  private reaperTag!: HTMLElement;
   onAction: (a: OfficeAction) => void = () => {};
 
   constructor(private canvas: HTMLCanvasElement, private overlay: HTMLElement) {
@@ -49,6 +52,7 @@ export class Office {
     sun.position.set(3, 6, 4.5);
     this.scene.add(sun);
     this.buildOffice();
+    this.buildReaper();
     this.fitScale();
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -118,6 +122,28 @@ export class Office {
     this.add(F.bookshelf(), 0, 2);
     this.add(F.pingPong(), 12.5, 11);
     for (const [x, z] of [[0, 0], [15, 12], [7, 12], [15, 5]]) this.add(F.plant(), x, z);
+  }
+
+  private buildReaper() {
+    this.reaper = new Reaper(PPU);
+    this.scene.add(this.reaper.sprite, this.reaper.shadow);
+    this.pickables.push(this.reaper.sprite);
+    this.reaperTag = document.createElement('div');
+    this.reaperTag.className = 'tag reaper-tag';
+    this.reaperTag.addEventListener('click', () => this.reaper.target && this.onAction({ kind: 'agent', id: this.reaper.target }));
+    this.overlay.appendChild(this.reaperTag);
+  }
+
+  /** The visible agent closest to its usage limit (sticky, so the reaper doesn't flip-flop). */
+  private reaperTarget(): ReaperTarget | null {
+    let best: ReaperTarget | null = null;
+    for (const [id, v] of this.views) {
+      const used = state.agents.get(id)?.usage?.used ?? 0;
+      if (!v.avatar.sprite.visible || used < REAPER_APPEARS_AT) continue;
+      const score = used + (id === this.reaper.target ? 0.05 : 0);
+      if (!best || score > best.used + (best.id === this.reaper.target ? 0.05 : 0)) best = { id, pos: v.avatar.position, used };
+    }
+    return best;
   }
 
   private drawPoster(ctx: CanvasRenderingContext2D, name: string, color: string, i: number) {
@@ -290,6 +316,7 @@ export class Office {
       if (v.avatar.state === 'idle' && !v.avatar.moving && now > v.nextWanderAt) this.wander(v);
       this.drawScreen(v, now);
     }
+    this.reaper.update(dt, this.reaperTarget());
     this.drawArcade(now);
     this.renderer.render(this.scene, this.camera);
     this.updateOverlay(now);
@@ -344,6 +371,18 @@ export class Office {
 
   private updateOverlay(now: number) {
     const head = new THREE.Vector3();
+    const victim = this.reaper.target;
+    const usage = victim ? state.agents.get(victim)?.usage : undefined;
+    this.reaperTag.style.display = victim && usage ? '' : 'none';
+    if (victim && usage) {
+      const left = usage.resetsAt ? Math.max(0, usage.resetsAt - Date.now()) : 0;
+      const hh = Math.floor(left / 3600e3), mm = Math.floor((left % 3600e3) / 60e3);
+      const label = `💀 ${agentName(victim)} ${usage.limitHit ? 'out of credits' : `${Math.round(usage.used * 100)}%`}${usage.resetsAt ? ` · ⌛${hh}h${String(mm).padStart(2, '0')}` : ''}`;
+      if (this.reaperTag.textContent !== label) this.reaperTag.textContent = label;
+      this.reaperTag.title = `Estimated use of ${agentName(victim)}'s 5-hour window: ${usage.activeMinutes} of ~${usage.budgetMinutes} active minutes.`;
+      const { x, y } = this.toScreen(this.reaper.headPosition(head));
+      this.reaperTag.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+    }
     for (const [id, v] of this.views) {
       const visible = v.avatar.sprite.visible;
       v.tag.style.display = visible ? '' : 'none';
@@ -441,7 +480,8 @@ export class Office {
       if (wasDrag) return;
       const action = this.pick(e);
       if (!action) return;
-      if (action.startsWith('agent:')) this.onAction({ kind: 'agent', id: action.slice(6) });
+      if (action === 'reaper') { if (this.reaper.target) this.onAction({ kind: 'agent', id: this.reaper.target }); }
+      else if (action.startsWith('agent:')) this.onAction({ kind: 'agent', id: action.slice(6) });
       else if (action === 'board') this.onAction({ kind: 'board' });
       else if (action.startsWith('project:')) this.onAction({ kind: 'board', projectId: action.slice(8) });
       else if (action === 'meeting') this.onAction({ kind: 'meeting' });

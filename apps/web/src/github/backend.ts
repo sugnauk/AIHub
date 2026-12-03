@@ -7,8 +7,8 @@
  * The "autopilot" (runs while the dashboard is open) moves tasks along:
  * assign → open PR from the agent's branch → cross-review → fixes → ready for you to merge.
  */
-import type { AgentConfig, AgentStatus, ChatMessage, HubConfig, LogEntry, Meeting, ProjectConfig, ServerEvent, Task } from '@aihub/shared';
-import { parseTaskList, parseVerdict } from '@aihub/shared';
+import type { AgentConfig, AgentStatus, AgentUsage, ChatMessage, HubConfig, LogEntry, Meeting, ProjectConfig, ServerEvent, Task } from '@aihub/shared';
+import { DEFAULT_USAGE_BUDGET_MIN, LIMIT_RE, estimateUsage, parseTaskList, parseVerdict } from '@aihub/shared';
 import { GitHub } from './client';
 import {
   L, agentForBranch, agentState, attribute, cleanBody, issueNumberFromUrl, issueToTask, labelNames, linkPull, opResolved, taskId,
@@ -155,7 +155,7 @@ export class GitHubBackend {
     const agents = this.cfg.agents;
     this.tasks = [];
     this.ops = [];
-    const act = new Map<string, AgentActivity>(agents.map((a) => [a.id, { runsInProgress: [], runsCompleted: [], replies: [] }]));
+    const act = new Map<string, AgentActivity>(agents.map((a) => [a.id, { runsInProgress: [], runsCompleted: [], replies: [], limitHits: [] }]));
 
     for (const p of this.cfg.projects) {
       const d = this.data.get(p.id);
@@ -178,6 +178,7 @@ export class GitHubBackend {
         if (who && who !== 'human') {
           const working = cleanBody(c.body, agents) === 'working on it…';
           act.get(who)?.replies.push({ projectId: p.id, number, at: Date.parse(c.updated_at), working });
+          if (LIMIT_RE.test(cleanBody(c.body, agents))) act.get(who)?.limitHits.push(Date.parse(c.updated_at));
         }
         if (who === 'human') {
           const m = R.OP_RE.exec(c.body);
@@ -191,7 +192,10 @@ export class GitHubBackend {
       for (const [prNumber, list] of d.reviews) {
         for (const rv of list) {
           const who = attribute({ body: rv.body ?? '', user: rv.user }, agents, this.runAgent, this.me);
-          if (who && who !== 'human') act.get(who)?.replies.push({ projectId: p.id, number: prNumber, at: Date.parse(rv.submitted_at), working: false });
+          if (who && who !== 'human') {
+            act.get(who)?.replies.push({ projectId: p.id, number: prNumber, at: Date.parse(rv.submitted_at), working: false });
+            if (LIMIT_RE.test(rv.body ?? '')) act.get(who)?.limitHits.push(Date.parse(rv.submitted_at));
+          }
         }
       }
     }
@@ -210,7 +214,9 @@ export class GitHubBackend {
     return this.cfg.projects.some((p) => this.data.get(p.id) && !this.data.get(p.id)!.workflowMissing);
   }
   private free(a: AgentConfig) {
-    return this.online(a) && !this.pausedAgents.has(a.id) && this.openOps(a.id).length === 0 && (this.activity.get(a.id)?.runsInProgress.length ?? 0) === 0;
+    const act = this.activity.get(a.id);
+    if (act && this.usage(a, act).limitHit) return false; // out of credits until the window resets
+    return this.online(a) && !this.pausedAgents.has(a.id) && this.openOps(a.id).length === 0 && (act?.runsInProgress.length ?? 0) === 0;
   }
 
   // ------------------------------------------------------------------ actions on GitHub
@@ -473,7 +479,7 @@ export class GitHubBackend {
   private statuses(): AgentStatus[] {
     const today = new Date().toDateString();
     return this.cfg.agents.map((a) => {
-      const act = this.activity.get(a.id) ?? { runsInProgress: [], runsCompleted: [], replies: [] };
+      const act = this.activity.get(a.id) ?? { runsInProgress: [], runsCompleted: [], replies: [], limitHits: [] };
       const open = this.openOps(a.id).sort((x, y) => y.postedAt - x.postedAt);
       const s = this.online(a) ? agentState(a, open, act) : { state: 'offline' as const, detail: 'Workflow not installed — open Setup' };
       return {
@@ -483,8 +489,25 @@ export class GitHubBackend {
         taskId: open[0]?.taskId,
         paused: this.pausedAgents.has(a.id),
         turnsToday: this.ops.filter((o) => o.agentId === a.id && new Date(o.postedAt).toDateString() === today).length,
+        usage: this.usage(a, act),
       };
     });
+  }
+
+  /** Estimate the agent's 5-hour window from job time (Claude: Action runs; Codex: request → reply). */
+  private usage(a: AgentConfig, act: AgentActivity): AgentUsage {
+    const now = Date.now();
+    const intervals: { start: number; end: number }[] = [];
+    if (a.kind === 'claude') {
+      for (const r of act.runsCompleted) intervals.push({ start: r.startedAt, end: r.finishedAt });
+      for (const r of act.runsInProgress) intervals.push({ start: r.startedAt, end: now });
+    } else {
+      for (const o of this.ops.filter((x) => x.agentId === a.id)) {
+        const reply = act.replies.filter((r) => r.projectId === o.projectId && r.number === o.number && r.at > o.postedAt && !r.working).sort((x, y) => x.at - y.at)[0];
+        intervals.push({ start: o.postedAt, end: reply ? reply.at : o.resolved ? o.postedAt + 10 * 60e3 : now });
+      }
+    }
+    return estimateUsage(intervals, now, a.usageBudgetMinutes ?? DEFAULT_USAGE_BUDGET_MIN, act.limitHits);
   }
 
   private logs(): LogEntry[] {

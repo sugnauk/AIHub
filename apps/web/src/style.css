@@ -144,3 +144,11 @@ a.btn { text-decoration: none; color: var(--ink); }
 .token-row { display: grid; grid-template-columns: 170px 220px 1fr auto; gap: 8px; align-items: center; margin: 4px 0; }
 .small-select { padding: 0 4px; font-size: 16px; background: #fff; color: #111; }
 @media (max-width: 900px) { .connect-grid, .token-row { grid-template-columns: 1fr; } }
+.reaper-tag { background: rgba(28,6,30,.88); border-color: #7f1d1d; color: #fca5a5; }
+.agent-info { flex: 1; min-width: 0; }
+.usage { width: 100%; display: flex; align-items: center; gap: 4px; margin-top: 2px; }
+.usage-bar { flex: 1; height: 5px; background: #1b1d2b; border: 1px solid var(--line); position: relative; }
+.usage-bar > i { position: absolute; inset: 0 auto 0 0; background: #4ade80; }
+.usage-bar.warn > i { background: #facc15; }
+.usage-bar.doom > i { background: #ef4444; }
+.usage .small { white-space: nowrap; }

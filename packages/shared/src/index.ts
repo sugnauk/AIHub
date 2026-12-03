@@ -40,6 +40,11 @@ export interface AgentConfig {
   canImplement: boolean;
   canReview: boolean;
   isLead?: boolean;
+  /**
+   * Rough size of this account's 5-hour usage window, in minutes of agent work.
+   * Providers don't publish usage, so AIHub estimates it from job time; tune this to your plan.
+   */
+  usageBudgetMinutes?: number;
   look: AgentLook;
 }
 
@@ -116,6 +121,58 @@ export interface AgentStatus {
   detail?: string; // e.g. current tool / file
   paused: boolean;
   turnsToday: number;
+  usage?: AgentUsage;
+}
+
+/** Estimated use of an agent's rolling 5-hour subscription window. */
+export interface AgentUsage {
+  /** 0..1 (1 = limit reached) */
+  used: number;
+  activeMinutes: number;
+  budgetMinutes: number;
+  /** when the current window started / resets (ms); absent when no window is open */
+  windowStart?: number;
+  resetsAt?: number;
+  /** the agent reported hitting its usage limit */
+  limitHit?: boolean;
+}
+
+export const USAGE_WINDOW_MS = 5 * 60 * 60 * 1000;
+export const DEFAULT_USAGE_BUDGET_MIN = 120;
+export const LIMIT_RE = /usage limit|rate[ -]limit|limit (?:reached|exceeded)|hit your (?:\w+ )?limit|out of (?:credits|usage)/i;
+
+/**
+ * Estimate a 5-hour usage window from activity intervals.
+ * Like Claude's limits, a window opens at the first activity after the previous window ended
+ * and lasts 5 hours. `used` is the active time inside the current window divided by the budget,
+ * or 1 if the agent reported hitting its limit during the window.
+ */
+export function estimateUsage(
+  intervals: { start: number; end: number }[],
+  now: number,
+  budgetMinutes = DEFAULT_USAGE_BUDGET_MIN,
+  limitHits: number[] = [],
+  windowMs = USAGE_WINDOW_MS,
+): AgentUsage {
+  const sorted = [...intervals, ...limitHits.map((t) => ({ start: t, end: t }))].filter((i) => i.start <= now).sort((a, b) => a.start - b.start);
+  let windowStart: number | undefined;
+  for (const i of sorted) if (windowStart === undefined || i.start >= windowStart + windowMs) windowStart = i.start;
+  if (windowStart === undefined || now >= windowStart + windowMs) return { used: 0, activeMinutes: 0, budgetMinutes };
+  const resetsAt = windowStart + windowMs;
+  // merge overlaps, clip to [windowStart, now]
+  let active = 0;
+  let curS = -1, curE = -1;
+  for (const i of sorted) {
+    const s = Math.max(i.start, windowStart), e = Math.min(i.end, now);
+    if (e <= s) continue;
+    if (s > curE) { active += Math.max(0, curE - curS); curS = s; curE = e; }
+    else curE = Math.max(curE, e);
+  }
+  active += Math.max(0, curE - curS);
+  const activeMinutes = active / 60000;
+  const limitHit = limitHits.some((t) => t >= windowStart! && t <= now);
+  const used = limitHit ? 1 : Math.min(1, activeMinutes / Math.max(1, budgetMinutes));
+  return { used, activeMinutes: Math.round(activeMinutes), budgetMinutes, windowStart, resetsAt, limitHit: limitHit || undefined };
 }
 
 export interface LogEntry {

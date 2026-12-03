@@ -1,3 +1,4 @@
+import type { AgentUsage } from '@aihub/shared';
 import { api, agentName, state, subscribe, emit } from '../state';
 import { portrait } from '../office/sprites';
 import { openAgent } from './agentPanel';
@@ -39,6 +40,16 @@ export function renderTopbar(el: HTMLElement) {
   });
 }
 
+function usageRow(u?: AgentUsage) {
+  if (!u) return null;
+  const pct = Math.round(u.used * 100);
+  const left = u.resetsAt ? Math.max(0, u.resetsAt - Date.now()) : 0;
+  const reset = u.resetsAt ? `${Math.floor(left / 3600e3)}h${String(Math.floor((left % 3600e3) / 60e3)).padStart(2, '0')}` : '';
+  const bar = h('div', { class: `usage-bar${u.used >= 0.85 ? ' doom' : u.used >= 0.5 ? ' warn' : ''}` }, h('i', { style: `width:${pct}%` }));
+  return h('div', { class: 'usage', title: `Estimated 5-hour window: ${u.activeMinutes} of ~${u.budgetMinutes} active minutes${u.limitHit ? ' (the agent reported hitting its limit)' : ''}. Resets ${u.resetsAt ? 'in ' + reset : 'when the next job starts a new window'}.` },
+    h('span', { class: 'small' }, u.used >= 0.85 ? '💀' : '⌛'), bar, h('span', { class: 'small muted' }, u.limitHit ? 'limit' : `${pct}%${reset ? ' · ' + reset : ''}`));
+}
+
 export function renderSidebar(el: HTMLElement) {
   const agentsBox = h('div', { class: 'agents' });
   const feed = h('div', { class: 'feed' });
@@ -56,7 +67,8 @@ export function renderSidebar(el: HTMLElement) {
         h('div', { class: 'agent-info' },
           h('div', { class: 'agent-name' }, a.name, h('span', { class: `kind kind-${a.kind}` }, a.kind === 'codex' ? 'GPT' : a.kind === 'claude' ? 'Claude' : 'mock')),
           h('div', { class: 'muted small' }, a.role),
-          h('div', { class: 'small' }, h('span', { class: `state st-${st?.state ?? 'offline'}` }, st?.state ?? 'offline'), st?.paused ? ' ⏸' : '', task ? ` · ${task.title}` : st?.state === 'offline' && st.detail ? ` · ${st.detail}` : '')));
+          h('div', { class: 'small' }, h('span', { class: `state st-${st?.state ?? 'offline'}` }, st?.state ?? 'offline'), st?.paused ? ' ⏸' : '', task ? ` · ${task.title}` : st?.state === 'offline' && st.detail ? ` · ${st.detail}` : ''),
+          usageRow(st?.usage)));
     }));
   };
   const renderFeed = () => {

@@ -1,5 +1,5 @@
 /** In-browser simulation of the AI team, so the office works on GitHub Pages without any setup. */
-import type { AgentState, AgentStatus, ChatMessage, HubConfig, Meeting, ServerEvent, Task, TaskStatus } from '@aihub/shared';
+import { USAGE_WINDOW_MS, type AgentState, type AgentStatus, type ChatMessage, type HubConfig, type Meeting, type ServerEvent, type Task, type TaskStatus } from '@aihub/shared';
 
 const LINES = [
   'The pack-opening moment needs a bigger payoff — screen shake on rares?',
@@ -9,6 +9,11 @@ const LINES = [
   'I can take the UI side if someone handles the data model.',
   'Agreed. Ship a prototype behind a flag and gather feedback.',
 ];
+/** Demo time runs fast: one 5-hour usage window lasts this many real milliseconds. */
+const DEMO_WINDOW_MS = 8 * 60e3;
+const DEMO_SCALE = USAGE_WINDOW_MS / DEMO_WINDOW_MS;
+const USE_PER_TICK = 0.012; // share of the window used per 1.5 s of work
+const LIMIT_REST_MS = 40e3;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let n = 1;
 const id = () => `demo${n++}`;
@@ -27,7 +32,12 @@ export class DemoBackend {
   start(onEvent: (ev: ServerEvent) => void) {
     this.emit = onEvent;
     const [a, b] = this.cfg.projects;
-    for (const a2 of this.cfg.agents) this.agents.set(a2.id, { id: a2.id, state: 'idle', paused: false, turnsToday: 0 });
+    this.cfg.agents.forEach((a2, i) => {
+      // stagger the starting usage so the reaper has someone to stalk straight away
+      const used = [0.62, 0.3, 0.12][i % 3];
+      const windowStart = Date.now() - used * DEMO_WINDOW_MS * 0.8;
+      this.agents.set(a2.id, { id: a2.id, state: 'idle', paused: false, turnsToday: 0, usage: { used, activeMinutes: 0, budgetMinutes: 120, windowStart } });
+    });
     const seed: [string, string, string][] = [
       [a.id, 'Booster pack opening animation', 'Cards flip one at a time with a rarity glow.'],
       [b?.id ?? a.id, 'Bet history panel', 'List the last 20 spins and their payouts.'],
@@ -70,10 +80,42 @@ export class DemoBackend {
     return !this.busy.has(id) && !this.agents.get(id)!.paused;
   }
 
+  private usageTick() {
+    const now = Date.now();
+    for (const s of this.agents.values()) {
+      const u = s.usage!;
+      const working = s.state !== 'idle' && s.state !== 'offline';
+      if (!u.windowStart || now - u.windowStart > DEMO_WINDOW_MS) { u.windowStart = working ? now : undefined; u.used = 0; }
+      if (working && !u.limitHit) u.used = Math.min(1, u.used + USE_PER_TICK);
+      u.activeMinutes = Math.round(u.used * u.budgetMinutes);
+      u.resetsAt = u.windowStart ? now + (u.windowStart + DEMO_WINDOW_MS - now) * DEMO_SCALE : undefined;
+      this.emit({ type: 'agent', status: { ...s, usage: { ...u } } });
+    }
+  }
+
+  /** Out of credits: leave the office until the window resets. */
+  private async rest(agentId: string) {
+    const s = this.agents.get(agentId)!;
+    this.busy.add(agentId);
+    s.usage!.limitHit = true;
+    s.usage!.used = 1;
+    this.say(agentId, 'office', "I've hit my usage limit… the reaper's come for me. See you after the reset 💀");
+    this.set(agentId, 'blocked', 'Usage limit reached');
+    await sleep(4000);
+    this.set(agentId, 'offline', 'Usage limit reached — back after the reset');
+    await sleep(LIMIT_REST_MS);
+    Object.assign(s.usage!, { used: 0, limitHit: undefined, windowStart: undefined, resetsAt: undefined, activeMinutes: 0 });
+    this.set(agentId, 'idle');
+    this.say(agentId, 'office', 'Back with a fresh 5-hour window!');
+    this.busy.delete(agentId);
+  }
+
   private tick() {
+    this.usageTick();
     if (this.paused) return;
     for (const a of this.cfg.agents) {
       if (!this.free(a.id)) continue;
+      if ((this.agents.get(a.id)!.usage?.used ?? 0) >= 1) { void this.rest(a.id); continue; }
       const tasks = [...this.tasks.values()];
       const fix = tasks.find((t) => t.status === 'changes_requested' && t.assignee === a.id);
       const review = tasks.find((t) => t.status === 'in_review' && !t.reviewer && t.assignee !== a.id);

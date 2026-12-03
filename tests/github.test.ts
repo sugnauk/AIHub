@@ -71,7 +71,7 @@ describe('requests and op resolution', () => {
   });
   it('resolves claude ops by finished runs and codex ops by replies', () => {
     const op: Op = { id: 'o', agentId: 'ada', kind: 'work', projectId: project.id, number: 3, postedAt: 1_000_000 };
-    const none = { runsInProgress: [], runsCompleted: [], replies: [] };
+    const none = { runsInProgress: [], runsCompleted: [], replies: [], limitHits: [] };
     expect(opResolved(op, agents[0], none, 1_000_500)).toBe(false);
     expect(opResolved(op, agents[0], { ...none, runsInProgress: [{ runId: 1, projectId: project.id, title: '', url: '', startedAt: 1_000_100 }] }, 1_100_000)).toBe(false);
     expect(opResolved(op, agents[0], { ...none, runsCompleted: [{ runId: 1, projectId: project.id, startedAt: 1_000_100, finishedAt: 1_100_000, conclusion: 'success' }] }, 1_100_000)).toBe(true);

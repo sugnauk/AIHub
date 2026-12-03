@@ -171,6 +171,8 @@ export interface AgentActivity {
   runsCompleted: { runId: number; projectId: string; finishedAt: number; startedAt: number; conclusion: string | null }[];
   /** replies (comments/reviews) by this agent: where and when */
   replies: { projectId: string; number: number; at: number; working: boolean }[];
+  /** times the agent said it hit its usage limit */
+  limitHits: number[];
 }
 
 /** Has the agent answered this request? */

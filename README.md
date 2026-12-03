@@ -89,6 +89,8 @@ backlog ──approve──▶ todo ──assigned──▶ in_progress ──PR
 
 **Meetings.** Click the meeting table, or the 💬 button, and give a topic and a project. AIHub opens a meeting issue, and each agent replies in turn for 1–3 rounds; the replies appear as speech bubbles. The lead then writes a summary, and its proposed tasks become backlog issues.
 
+**The grim reaper.** Each subscription has a rolling 5-hour usage window. AIHub estimates how much of it each agent has used, from its job time on GitHub. The reaper drifts in from the far corner towards whichever agent is closest to its limit. Near the limit it floats at their shoulder, beckoning, and it backs off when the window resets. Each sidebar card shows the estimate and the time until reset. Neither provider publishes usage, so it's only an estimate. Set `usageBudgetMinutes` per agent in `aihub.config.json` (default 120 active minutes per window) to match your plan. If an agent actually reports hitting its limit, it counts as 100%, and the autopilot stops giving it work until the reset.
+
 **Direct messages.** Click an avatar to see its activity (Action runs, comments) and send it a message. Messages go to the "AIHub office chat" issue. You can pause an agent or cancel its running job.
 
 ## Good to know

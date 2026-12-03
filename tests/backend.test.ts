@@ -87,7 +87,8 @@ function claudeJob(agentId: string, number: number, reply: string, branch?: stri
   const r = repos[A];
   const id = seq++;
   const t = new Date(Date.now() + 1000).toISOString();
-  r.runs.unshift({ id, status: 'completed', conclusion: 'success', display_title: 'x', event: 'issue_comment', html_url: `https://github.com/${A}/actions/runs/${id}`, created_at: t, updated_at: t, run_started_at: t });
+  const s0 = new Date(Date.now() - 20e3).toISOString(); // a short job that just finished
+  r.runs.unshift({ id, status: 'completed', conclusion: 'success', display_title: 'x', event: 'issue_comment', html_url: `https://github.com/${A}/actions/runs/${id}`, created_at: s0, updated_at: t, run_started_at: s0 });
   r.jobs[id] = cfg.agents.filter((a) => a.kind === 'claude').map((a) => ({ name: a.id, status: 'completed', conclusion: a.id === agentId ? 'success' : 'skipped' }));
   if (branch) r.refs.push(branch);
   r.comments.push({ id: seq++, body: `<!-- aihub:${agentId} -->\n${reply}\n[View job](https://github.com/${A}/actions/runs/${id})`, user: { login: 'claude[bot]', type: 'Bot' }, created_at: t, updated_at: t, html_url: 'h', issue_url: `https://api.github.com/repos/${A}/issues/${number}` });
@@ -146,6 +147,11 @@ describe('GitHub backend end to end (fake GitHub)', () => {
     expect(repos[A].merged).toContain(t.prNumber);
     expect(b.tasks.find((x) => x.number === task.number)!.status).toBe('done');
     expect(events.some((e) => e.type === 'snapshot')).toBe(true);
+    // the implementer's job opened a 5-hour usage window (Claude: from its Action run)
+    if (implementer !== 'codex') {
+      const st = [...events].reverse().find((e): e is Extract<ServerEvent, { type: 'agent' }> => e.type === 'agent' && e.status.id === implementer);
+      expect(st?.status.usage?.windowStart).toBeTruthy();
+    }
   });
 
   it('runs a meeting and turns the summary into backlog issues', async () => {
